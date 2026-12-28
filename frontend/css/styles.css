@@ -52,6 +52,10 @@
   box-sizing: border-box;
 }
 
+[hidden] {
+  display: none !important;
+}
+
 html {
   scroll-behavior: smooth;
 }
@@ -1699,6 +1703,11 @@ textarea {
 }
 
 /* ---------- Кошик & Дровери ---------- */
+.drawer-backdrop[hidden],
+.drawer[hidden] {
+  display: none !important;
+}
+
 .drawer-backdrop {
   position: fixed;
   inset: 0;
