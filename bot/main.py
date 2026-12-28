@@ -15,6 +15,7 @@ from api_server import create_web_app
 from config import load_settings
 from database import Database
 from handlers import setup_routers
+from supabase_db import SupabaseDatabase
 
 logging.basicConfig(
     level=logging.INFO,
@@ -25,8 +26,27 @@ logger = logging.getLogger("zarty_bot")
 
 async def main() -> None:
     settings = load_settings()
-    db = Database(db_path=settings.db_path, config_json_path=settings.config_json_path)
-    await db.init()
+    if settings.use_supabase:
+        db = SupabaseDatabase(
+            supabase_url=settings.supabase_url,
+            supabase_key=settings.supabase_key,
+            config_json_path=settings.config_json_path,
+        )
+        try:
+            await db.init()
+            logger.info("Сховище БД: Supabase (%s)", settings.supabase_url)
+        except Exception as exc:
+            logger.error(
+                "Не вдалося підключитися до Supabase (%s). Тимчасовий перехід на локальний SQLite.",
+                exc,
+            )
+            await db.close()
+            db = Database(db_path=settings.db_path, config_json_path=settings.config_json_path)
+            await db.init()
+    else:
+        db = Database(db_path=settings.db_path, config_json_path=settings.config_json_path)
+        await db.init()
+        logger.info("Сховище БД: локальний SQLite (%s)", settings.db_path)
 
     bot = Bot(
         token=settings.bot_token,
@@ -93,6 +113,8 @@ async def main() -> None:
     finally:
         logger.info("Зупинка сервера та бота...")
         await runner.cleanup()
+        if hasattr(db, "close"):
+            await db.close()
         await bot.session.close()
 
 

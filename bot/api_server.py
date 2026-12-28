@@ -1,7 +1,10 @@
 """HTTP API сервер (aiohttp) для сайту ZARTY SHOP та Telegram Webhook на Render."""
 from __future__ import annotations
 
+import hashlib
+import io
 import logging
+from pathlib import Path
 from typing import Any, Dict, Optional
 
 from aiohttp import web
@@ -13,6 +16,35 @@ from database import Database, load_catalog_products
 from services import notify_manager_order
 
 logger = logging.getLogger(__name__)
+
+try:
+    from PIL import Image, ImageOps
+    HAS_PIL = True
+except ImportError:
+    HAS_PIL = False
+
+
+def _format_white_card_photo(raw_bytes: bytes) -> bytes:
+    """Акуратно центрує фото з Telegram-каналу на чистому білому фоні #FFFFFF (4:5)."""
+    if not HAS_PIL:
+        return raw_bytes
+    try:
+        with Image.open(io.BytesIO(raw_bytes)) as src:
+            img = ImageOps.exif_transpose(src).convert("RGBA")
+            canvas_w, canvas_h = 1000, 1250
+            pad_x, pad_y = 60, 75
+            max_w, max_h = canvas_w - pad_x * 2, canvas_h - pad_y * 2
+            scale = min(max_w / img.width, max_h / img.height)
+            new_w = max(1, int(round(img.width * scale)))
+            new_h = max(1, int(round(img.height * scale)))
+            resized = img.resize((new_w, new_h), Image.Resampling.LANCZOS)
+            canvas = Image.new("RGB", (canvas_w, canvas_h), (255, 255, 255))
+            canvas.paste(resized, ((canvas_w - new_w) // 2, (canvas_h - new_h) // 2), mask=resized.getchannel("A"))
+            out = io.BytesIO()
+            canvas.save(out, format="JPEG", quality=90, optimize=True)
+            return out.getvalue()
+    except Exception:
+        return raw_bytes
 
 
 def _cors_headers(settings: Settings) -> Dict[str, str]:
@@ -54,12 +86,67 @@ def create_web_app(
                 "manager_username": settings.manager_username,
                 "manager_connected": bool(manager_id),
                 "mode": "webhook" if settings.use_webhook else "polling",
+                "storage": getattr(db, "storage_backend", "sqlite"),
             }
         )
 
     async def handle_products(_request: web.Request) -> web.Response:
-        products = load_catalog_products(settings.products_json_path)
-        return web.json_response({"products": products})
+        # Товари з БД (імпортований каталог + нові пости з Telegram-каналу)
+        db_products = await db.get_db_products(include_hidden=False)
+        hidden_ids = {
+            p["id"] for p in await db.get_db_products(include_hidden=True) if p.get("hidden")
+        }
+
+        merged = []
+        seen_ids = set()
+        for p in db_products:
+            pid = str(p.get("id"))
+            if pid not in seen_ids:
+                seen_ids.add(pid)
+                merged.append(p)
+
+        # Якщо увімкнено HIDE_DEMO_PRODUCTS або у БД вже є реальний каталог (10+ товарів), демо не домішуємо
+        include_static = not settings.hide_demo_products and len(merged) == 0
+        if include_static:
+            static_products = load_catalog_products(settings.products_json_path)
+            for p in static_products:
+                pid = str(p.get("id"))
+                if pid not in seen_ids and pid not in hidden_ids:
+                    seen_ids.add(pid)
+                    merged.append(p)
+
+        return web.json_response({"products": merged})
+
+    photo_cache_dir = settings.db_path.parent / "tg_photo_cache"
+    photo_cache_dir.mkdir(parents=True, exist_ok=True)
+
+    async def handle_tg_photo(request: web.Request) -> web.StreamResponse:
+        file_id = request.match_info.get("file_id", "").strip()
+        if not file_id or len(file_id) > 256:
+            return web.Response(status=404)
+
+        cache_name = hashlib.sha256(file_id.encode("utf-8")).hexdigest()[:32] + ".jpg"
+        cache_path = photo_cache_dir / cache_name
+        if cache_path.exists():
+            return web.FileResponse(
+                cache_path,
+                headers={"Cache-Control": "public, max-age=86400"},
+            )
+
+        try:
+            tg_file = await bot.get_file(file_id)
+            buf = io.BytesIO()
+            await bot.download_file(tg_file.file_path, destination=buf)
+            raw_bytes = buf.getvalue()
+            cache_path.write_bytes(raw_bytes)
+            return web.Response(
+                body=raw_bytes,
+                content_type="image/jpeg",
+                headers={"Cache-Control": "public, max-age=86400"},
+            )
+        except Exception as exc:
+            logger.warning("Не вдалося завантажити фото з Telegram (%s): %s", file_id[:16], exc)
+            return web.Response(status=404)
 
     async def handle_create_order(request: web.Request) -> web.Response:
         try:
@@ -143,6 +230,7 @@ def create_web_app(
     app.router.add_get("/api/health", handle_health)
     app.router.add_get("/healthz", handle_health)
     app.router.add_get("/api/products", handle_products)
+    app.router.add_get("/api/tg-photo/{file_id}", handle_tg_photo)
     app.router.add_post("/api/orders", handle_create_order)
 
     # Автоматичний Telegram Webhook для Render (прокидається миттєво без конфліктів polling)

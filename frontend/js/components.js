@@ -59,10 +59,13 @@ export function renderProductCard(product) {
         </h3>
 
         <div class="product-card__sizes" aria-label="Доступні розміри">
-          ${SHOP_CONFIG.allSizes
+          ${(product.sizes.some((s) => !SHOP_CONFIG.allSizes.includes(s))
+            ? product.sizes
+            : SHOP_CONFIG.allSizes
+          )
             .map((sz) => {
               const available = product.sizes.includes(sz);
-              return `<span class="size-pill ${available ? "" : "size-pill--off"}">${sz}</span>`;
+              return `<span class="size-pill ${available ? "" : "size-pill--off"}">${escapeHtml(sz)}</span>`;
             })
             .join("")}
         </div>

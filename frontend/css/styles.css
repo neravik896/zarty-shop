@@ -1183,12 +1183,13 @@ textarea {
 
 .size-selector {
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(76px, 1fr));
   gap: 8px;
 }
 
 .size-btn {
   height: 46px;
+  padding: 0 12px;
   border-radius: 12px;
   border: 1.5px solid var(--border-mid);
   background: #ffffff;

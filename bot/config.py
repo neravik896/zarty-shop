@@ -70,10 +70,18 @@ class Settings:
     webhook_path: str
     webhook_secret: str
 
+    supabase_url: str
+    supabase_key: str
+    hide_demo_products: bool
+
     db_path: Path
     config_json_path: Path
     products_json_path: Path
     frontend_dir: Path
+
+    @property
+    def use_supabase(self) -> bool:
+        return bool(self.supabase_url and self.supabase_key)
 
     @property
     def manager_url(self) -> str:
@@ -140,6 +148,12 @@ def load_settings() -> Settings:
         webhook_base_url=webhook_base_url,
         webhook_path=webhook_path,
         webhook_secret=webhook_secret,
+        supabase_url=os.getenv("SUPABASE_URL", "").strip(),
+        supabase_key=(
+            os.getenv("SUPABASE_SERVICE_ROLE_KEY", "").strip()
+            or os.getenv("SUPABASE_KEY", "").strip()
+        ),
+        hide_demo_products=_parse_bool(os.getenv("HIDE_DEMO_PRODUCTS"), default=False),
         db_path=data_dir / "zarty_shop.db",
         config_json_path=data_dir / "config.json",
         products_json_path=PRODUCTS_JSON_PATH,

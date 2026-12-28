@@ -543,7 +543,10 @@ function renderProductPage(slug) {
                 <button type="button" class="link-btn" id="open-size-chart-btn">Таблиця розмірів</button>
               </div>
               <div class="size-selector" role="radiogroup" aria-label="Вибір розміру">
-                ${SHOP_CONFIG.allSizes
+                ${(product.sizes.some((s) => !SHOP_CONFIG.allSizes.includes(s))
+                  ? product.sizes
+                  : SHOP_CONFIG.allSizes
+                )
                   .map((sz) => {
                     const available = product.sizes.includes(sz);
                     const selected = productViewState.selectedSize === sz;
@@ -551,10 +554,10 @@ function renderProductPage(slug) {
                       <button
                         type="button"
                         class="size-btn ${selected ? "is-selected" : ""}"
-                        data-select-size="${sz}"
+                        data-select-size="${escapeHtml(sz)}"
                         ${available ? "" : "disabled"}
                         aria-pressed="${selected}"
-                      >${sz}</button>
+                      >${escapeHtml(sz)}</button>
                     `;
                   })
                   .join("")}
