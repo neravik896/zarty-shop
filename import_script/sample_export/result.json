@@ -1,0 +1,41 @@
+{
+  "name": "ZARTY SHOP",
+  "type": "public_channel",
+  "id": 1900000001,
+  "messages": [
+    {
+      "id": 10,
+      "type": "message",
+      "date": "2026-12-20T12:00:00",
+      "date_unixtime": "1797760800",
+      "text": "Вітаємо на офіційному каналі ZARTY SHOP! Нові дропи щотижня."
+    },
+    {
+      "id": 11,
+      "type": "message",
+      "date": "2026-12-25T14:30:00",
+      "date_unixtime": "1798201800",
+      "photo": "photos/photo_1.jpg",
+      "text": [
+        { "type": "bold", "text": "🔥 Худі Oversize ZARTY Electric Cobalt" },
+        "\n\nЩільна тринитка преміальної якості 420 г/м², вільна посадка.\nМатеріал: 85% бавовна, 15% поліестер\nКолір: Кобальтово-синій\nРозміри: XS-XL\nСтара ціна: 2250 грн\nНова ціна: 1890 грн\n\nДля замовлення пишіть менеджеру @Nazar_tyt"
+      ]
+    },
+    {
+      "id": 12,
+      "type": "message",
+      "date": "2026-12-25T14:30:01",
+      "date_unixtime": "1798201801",
+      "photo": "photos/photo_2.jpg",
+      "text": ""
+    },
+    {
+      "id": 15,
+      "type": "message",
+      "date": "2026-12-26T16:10:00",
+      "date_unixtime": "1798294200",
+      "photo": "photos/photo_2.jpg",
+      "text": "⚡ Футболка Boxy ZARTY Optic White (Новинка)\n\nВажка бавовна 260 г/м², не просвічується, тримає форму.\nМатеріал: 100% бавовна\nКолір: Білий\nРозміри: S, M, L, XL\nЦіна: 990 ₴\n\nДля замовлення: @Nazar_tyt"
+    }
+  ]
+}

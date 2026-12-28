@@ -1,0 +1,37 @@
+services:
+  - type: web
+    name: zarty-shop
+    runtime: python
+    plan: free
+    region: frankfurt
+    buildCommand: pip install --upgrade pip && pip install -r bot/requirements.txt
+    startCommand: python3 bot/main.py
+    healthCheckPath: /api/health
+    autoDeploy: true
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.11.11"
+      - key: BOT_TOKEN
+        sync: false
+      - key: MANAGER_USERNAME
+        value: Nazar_tyt
+      - key: ADMIN_CHAT_ID
+        sync: false
+      - key: SHOP_NAME
+        value: ZARTY SHOP
+      - key: BOT_DISPLAY_NAME
+        value: ZARTY SHOP | ЗАМОВЛЕННЯ
+      - key: CHANNEL_URL
+        value: https://t.me/Zartyyshop1
+      - key: PAYMENT_IBAN
+        value: UA033220010000026001380084416
+      - key: PAYMENT_RECIPIENT
+        value: ФОП Жаркова Олена Леонідівна
+      - key: PAYMENT_EDRPOU
+        value: "2427820042"
+      - key: PAYMENT_PURPOSE
+        value: Оплата за товар
+      - key: SERVE_FRONTEND
+        value: "true"
+      - key: CORS_ORIGINS
+        value: "*"

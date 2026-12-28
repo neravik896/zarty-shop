@@ -1,0 +1,160 @@
+{
+  "brand": "ZARTY SHOP",
+  "updated_at": "2026-12-29T00:20:00+02:00",
+  "products": [
+    {
+      "id": "zs-101",
+      "slug": "hoodie-oversize-cobalt-blue",
+      "sku": "ZS-0101",
+      "name": "Худі Oversize ZARTY Cobalt Blue",
+      "category": "hoodies",
+      "category_label": "Худі та світшоти",
+      "price": 1890,
+      "old_price": 2250,
+      "in_stock": true,
+      "badge": "Хіт",
+      "sizes": ["XS", "S", "M", "L", "XL"],
+      "images": [
+        "./images/products/hoodie-cobalt-1.jpg"
+      ],
+      "description": "Щільне худі вільного крою Oversize у фірмовому глибокому кобальтово-синьому кольорі. Тринитка преміальної якості (420 г/м²) тримає форму після прання та не кошлатиться. Ідеально підходить для щоденного вуличного стилю.",
+      "material": "85% бавовна, 15% поліестер (420 г/м²)",
+      "fit": "Oversize / вільний крій",
+      "color": "Кобальтово-синій",
+      "featured": true,
+      "created_at": "2026-12-28"
+    },
+    {
+      "id": "zs-102",
+      "slug": "zip-hoodie-obsidian-neon-zip",
+      "sku": "ZS-0102",
+      "name": "Зіп-худі ZARTY Obsidian Neon Zip",
+      "category": "hoodies",
+      "category_label": "Худі та світшоти",
+      "price": 2150,
+      "old_price": null,
+      "in_stock": true,
+      "badge": "Новинка",
+      "sizes": ["S", "M", "L", "XL"],
+      "images": [
+        "./images/products/zip-hoodie-black-1.jpg"
+      ],
+      "description": "Преміальне зіп-худі насиченого графітово-чорного кольору з металевою блискавкою та неоново-синім акцентом. Подвійний об'ємний капюшон, глибокі кишені та посилені манжети.",
+      "material": "80% бавовна, 20% поліестер (тринитка)",
+      "fit": "Boxy Oversize",
+      "color": "Графітово-чорний / Електрик",
+      "featured": true,
+      "created_at": "2026-12-27"
+    },
+    {
+      "id": "zs-103",
+      "slug": "jacket-tech-windbreaker-midnight",
+      "sku": "ZS-0103",
+      "name": "Технологічна куртка-вітровка ZARTY Midnight Tech",
+      "category": "outerwear",
+      "category_label": "Верхній одяг",
+      "price": 3290,
+      "old_price": 3790,
+      "in_stock": true,
+      "badge": "Топ продажів",
+      "sizes": ["S", "M", "L", "XL"],
+      "images": [
+        "./images/products/jacket-tech-1.jpg"
+      ],
+      "description": "Сучасна демісезонна куртка-бомбер із водовідштовхувальної матової мембранної тканини. Контрастні сині панелі, водонепроникні блискавки та регульований низ для захисту від вітру.",
+      "material": "100% водовідштовхувальний нейлон + дихаюча підкладка",
+      "fit": "Вільний прямий крій",
+      "color": "Темно-синій / Кобальт",
+      "featured": true,
+      "created_at": "2026-12-26"
+    },
+    {
+      "id": "zs-104",
+      "slug": "tshirt-boxy-optic-white",
+      "sku": "ZS-0104",
+      "name": "Футболка Heavyweight ZARTY Optic White",
+      "category": "tshirts",
+      "category_label": "Футболки",
+      "price": 990,
+      "old_price": 1190,
+      "in_stock": true,
+      "badge": "База",
+      "sizes": ["XS", "S", "M", "L", "XL"],
+      "images": [
+        "./images/products/tshirt-white-1.jpg"
+      ],
+      "description": "Щільна бавовняна футболка Boxy крою з мінімалістичною синьою емблемою ZARTY на грудях. Щільна горловина не розтягується, тканина 260 г/м² не просвічується та тримає силует.",
+      "material": "100% преміальна бавовна (260 г/м²)",
+      "fit": "Boxy / спущене плече",
+      "color": "Оптично-білий",
+      "featured": true,
+      "created_at": "2026-12-25"
+    },
+    {
+      "id": "zs-105",
+      "slug": "tshirt-boxy-midnight-navy",
+      "sku": "ZS-0105",
+      "name": "Футболка Heavyweight ZARTY Midnight Navy",
+      "category": "tshirts",
+      "category_label": "Футболки",
+      "price": 950,
+      "old_price": null,
+      "in_stock": true,
+      "badge": "Новинка",
+      "sizes": ["XS", "S", "M", "L"],
+      "images": [
+        "./images/products/tshirt-navy-1.jpg"
+      ],
+      "description": "Базова футболка глибокого темно-синього відтінку з важкої 100% бавовни. Спущена лінія плеча, подовжений рукав та преміальна посадка під будь-який образ.",
+      "material": "100% преміальна бавовна (260 г/м²)",
+      "fit": "Oversize / спущене плече",
+      "color": "Темно-синій (Midnight Navy)",
+      "featured": false,
+      "created_at": "2026-12-24"
+    },
+    {
+      "id": "zs-106",
+      "slug": "pants-cargo-relaxed-slate",
+      "sku": "ZS-0106",
+      "name": "Штани карго широкого крою ZARTY Slate Navy",
+      "category": "bottoms",
+      "category_label": "Штани та джогери",
+      "price": 1790,
+      "old_price": 2090,
+      "in_stock": true,
+      "badge": "Хіт",
+      "sizes": ["S", "M", "L", "XL"],
+      "images": [
+        "./images/products/pants-cargo-1.jpg"
+      ],
+      "description": "Комфортні широкі штани-карго з м'якої щільної бавовни у темно-синьому графітовому відтінку. Функціональні бокові кишені, еластичний пояс зі шнурком та актуальний прямий силует.",
+      "material": "95% бавовна, 5% еластан",
+      "fit": "Wide Relaxed",
+      "color": "Темно-синій графіт",
+      "featured": true,
+      "created_at": "2026-12-23"
+    },
+    {
+      "id": "zs-107",
+      "slug": "cap-6panel-cobalt-navy",
+      "sku": "ZS-0107",
+      "name": "Кепка 6-Panel ZARTY Cobalt Stitch",
+      "category": "accessories",
+      "category_label": "Аксесуари",
+      "price": 690,
+      "old_price": null,
+      "in_stock": true,
+      "badge": "Аксесуар",
+      "sizes": ["S", "M", "L"],
+      "images": [
+        "./images/products/cap-navy-1.jpg"
+      ],
+      "description": "Структурована шестипанельна бейсболка з щільного бавовняного твілу глибокого синього кольору з мінімалістичною неоново-синьою вишивкою. Металева застібка для точного регулювання обхвату.",
+      "material": "100% бавовняний твіл",
+      "fit": "One Size / регульована посадка",
+      "color": "Глибокий синій / Неон",
+      "featured": false,
+      "created_at": "2026-12-22"
+    }
+  ]
+}
