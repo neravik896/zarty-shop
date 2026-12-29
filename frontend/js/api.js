@@ -46,37 +46,32 @@ export function isBackendAvailable() {
   return backendAvailable;
 }
 
-/**
- * Завантажує каталог товарів (спочатку з API, при недоступності — з локального data/products.json)
- */
-export async function fetchProducts() {
-  // Пробуємо завантажити з API, якщо ми на тому ж хості або вказано apiBaseUrl
+async function requestJSON(path, options = {}, timeout = 15000) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeout);
   try {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 2200);
-    const res = await fetch(buildApiUrl("/api/products"), {
+    const res = await fetch(buildApiUrl(path), {
+      ...options,
       signal: controller.signal,
-      headers: { Accept: "application/json" },
+      headers: { Accept: "application/json", ...options.headers },
     });
-    clearTimeout(timer);
-    if (res.ok) {
-      const payload = await res.json();
-      const items = Array.isArray(payload) ? payload : payload.products;
-      if (Array.isArray(items) && items.length > 0) {
-        backendAvailable = true;
-        return normalizeProducts(items);
-      }
+    const data = await res.json();
+    if (!res.ok || data?.ok === false) {
+      throw new Error(data?.error || "Сервер не підтвердив запит.");
     }
-  } catch {
-    // Fallback до локального JSON
+    return data;
+  } finally {
+    clearTimeout(timer);
   }
+}
 
-  const localRes = await fetch("./data/products.json", { cache: "no-store" });
-  if (!localRes.ok) {
-    throw new Error("Не вдалося завантажити каталог товарів.");
-  }
-  const localData = await localRes.json();
-  const list = Array.isArray(localData) ? localData : localData.products || [];
+export async function fetchProducts() {
+  // Демо доступне лише за явним вибором на локальному сервері розробника.
+  const demo = ["localhost", "127.0.0.1"].includes(location.hostname) && window.ZARTY_DEMO === true;
+  const data = await requestJSON(demo ? "/data/products.json" : "/api/products", { cache: "no-store" });
+  const list = Array.isArray(data) ? data : data?.products;
+  if (!Array.isArray(list)) throw new Error("Невірний формат каталогу.");
+  backendAvailable = !demo;
   return normalizeProducts(list);
 }
 
@@ -90,101 +85,45 @@ function normalizeProducts(list) {
     categoryLabel: item.category_label || SHOP_CONFIG.categoryLabels[item.category] || "Одяг",
     price: Number(item.price) || 0,
     oldPrice: item.old_price ? Number(item.old_price) : null,
-    inStock: item.in_stock !== false,
+    inStock: item.in_stock !== false && Number(item.price) > 0 && !!item.sizes?.length,
     badge: item.badge || "",
-    sizes: Array.isArray(item.sizes) && item.sizes.length ? item.sizes : ["S", "M", "L", "XL"],
-    images: Array.isArray(item.images) && item.images.length ? item.images : [],
+    sizes: Array.isArray(item.sizes) && item.sizes.length ? item.sizes : [],
+    images: Array.isArray(item.images) && item.images.length ? item.images.filter(Boolean).map(src => new URL(src, location.origin).href) : [],
     description: item.description || "",
     material: item.material || "",
     fit: item.fit || "",
     color: item.color || "",
+    colors: Array.isArray(item.colors) ? item.colors : [],
+    season: item.season || "",
+    sizeNote: item.size_note || "",
     featured: Boolean(item.featured),
     createdAt: item.created_at || "",
   }));
 }
 
-/**
- * Надсилає оформлене замовлення у Telegram-бот через POST /api/orders.
- * Якщо сервер бота не запущено (статичний режим), формує локальний код замовлення
- * та резервне посилання у Telegram менеджеру / боту.
- */
 export async function submitOrder(orderPayload) {
+  let data;
   try {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 7000);
-    const res = await fetch(buildApiUrl("/api/orders"), {
+    data = await requestJSON("/api/orders", {
       method: "POST",
-      signal: controller.signal,
-      headers: {
-        "Content-Type": "application/json",
-        Accept: "application/json",
-      },
+      headers: { "Content-Type": "application/json" },
       body: JSON.stringify(orderPayload),
-    });
-    clearTimeout(timer);
-
-    if (res.ok) {
-      const data = await res.json();
-      if (data.bot_username) {
-        cachedBotUsername = data.bot_username.replace(/^@/, "");
-      }
-      return {
-        ok: true,
-        sentToBot: true,
-        orderCode: data.order_code,
-        botOrderUrl:
-          data.bot_order_url ||
-          (cachedBotUsername
-            ? `https://t.me/${cachedBotUsername}?start=order_${encodeURIComponent(data.order_code)}`
-            : ""),
-        managerNotified: Boolean(data.manager_notified),
-      };
+    }, 30000);
+  } catch (error) {
+    if (error instanceof TypeError || error instanceof SyntaxError || error.name === "AbortError") {
+      throw new Error("Немає підтвердження сервера. Перед повторною спробою уточніть статус у менеджера. Не переказуйте кошти.");
     }
-
-    const errBody = await res.json().catch(() => ({}));
-    if (res.status === 400 || res.status === 422) {
-      throw new Error(errBody.error || "Перевірте коректність заповнених полів.");
-    }
-  } catch (err) {
-    if (err.message && err.message.includes("Перевірте")) {
-      throw err;
-    }
-    // Переходимо на резервний Telegram-режим, якщо API офлайн
+    throw error;
   }
-
-  // Fallback для чисто статичного хостингу без бекенду
-  const randomCode = `ZS-${Math.floor(1000 + Math.random() * 9000)}`;
-  const itemsText = orderPayload.items
-    .map(
-      (i, n) =>
-        `${n + 1}. ${i.name} | Розмір: ${i.size} | ${i.quantity} шт. × ${i.price} грн`
-    )
-    .join("\n");
-
-  const fullText = [
-    `Нове замовлення ${randomCode} (ZARTY SHOP)`,
-    "",
-    itemsText,
-    `Разом: ${orderPayload.total_amount} грн`,
-    "",
-    `Ім'я: ${orderPayload.customer_name}`,
-    `Телефон: ${orderPayload.phone}`,
-    orderPayload.telegram_username ? `Telegram: @${orderPayload.telegram_username.replace(/^@/, "")}` : "",
-    `Нова Пошта: ${orderPayload.city}, ${orderPayload.delivery_type} — ${orderPayload.delivery_branch}`,
-    `Оплата: ${orderPayload.payment_method}`,
-    orderPayload.comment ? `Коментар: ${orderPayload.comment}` : "",
-  ]
-    .filter(Boolean)
-    .join("\n");
-
+  if (data?.ok !== true || typeof data.order_code !== "string" || !data.order_code.trim() ||
+      data.total_amount !== orderPayload.total_amount) {
+    throw new Error("Не вдалося підтвердити замовлення. Зв’яжіться з менеджером до оплати.");
+  }
   return {
-    ok: true,
-    sentToBot: false,
-    orderCode: randomCode,
-    botOrderUrl: cachedBotUsername
-      ? `https://t.me/${cachedBotUsername}?start=order_${encodeURIComponent(randomCode)}`
-      : "",
-    managerFallbackUrl: `https://t.me/${SHOP_CONFIG.managerUsername}?text=${encodeURIComponent(fullText)}`,
-    managerNotified: false,
+    orderCode: data.order_code,
+    total: data.total_amount,
+    due: data.due_now,
+    botOrderUrl: data.bot_order_url || "",
+    managerNotified: data.manager_notified === true,
   };
 }

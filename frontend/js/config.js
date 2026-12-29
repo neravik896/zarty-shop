@@ -59,7 +59,7 @@ export const SHOP_CONFIG = {
   ],
 
   // Стандартна розмірна сітка
-  allSizes: ["XS", "S", "M", "L", "XL"],
+  allSizes: ["XS", "S", "M", "L", "XL", "XXL"],
 
   // Базові категорії (нові категорії з products.json підхопляться автоматично)
   categoryLabels: {
@@ -68,6 +68,8 @@ export const SHOP_CONFIG = {
     tshirts: "Футболки",
     outerwear: "Верхній одяг",
     bottoms: "Штани та джогери",
+    shoes: "Взуття",
+    bags: "Сумки та гаманці",
     accessories: "Аксесуари",
     other: "Інше",
   },

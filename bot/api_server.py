@@ -1,7 +1,11 @@
 """HTTP API сервер (aiohttp) для сайту ZARTY SHOP та Telegram Webhook на Render."""
 from __future__ import annotations
 
+import asyncio
+import html
+import re
 import hashlib
+from urllib.parse import quote, urljoin
 import io
 import logging
 from pathlib import Path
@@ -14,6 +18,7 @@ from aiogram.webhook.aiohttp_server import SimpleRequestHandler
 from config import Settings
 from database import Database, load_catalog_products
 from services import notify_manager_order
+from storefront import present_product, validate_order, due_now
 
 logger = logging.getLogger(__name__)
 
@@ -90,32 +95,14 @@ def create_web_app(
             }
         )
 
+    async def catalog():
+        rows = await db.get_db_products(include_hidden=True)
+        if not rows and not settings.hide_demo_products and not settings.use_supabase:
+            rows = load_catalog_products(settings.products_json_path)
+        return [present_product(row) for row in rows if not row.get("hidden")]
+
     async def handle_products(_request: web.Request) -> web.Response:
-        # Товари з БД (імпортований каталог + нові пости з Telegram-каналу)
-        db_products = await db.get_db_products(include_hidden=False)
-        hidden_ids = {
-            p["id"] for p in await db.get_db_products(include_hidden=True) if p.get("hidden")
-        }
-
-        merged = []
-        seen_ids = set()
-        for p in db_products:
-            pid = str(p.get("id"))
-            if pid not in seen_ids:
-                seen_ids.add(pid)
-                merged.append(p)
-
-        # Якщо увімкнено HIDE_DEMO_PRODUCTS або у БД вже є реальний каталог (10+ товарів), демо не домішуємо
-        include_static = not settings.hide_demo_products and len(merged) == 0
-        if include_static:
-            static_products = load_catalog_products(settings.products_json_path)
-            for p in static_products:
-                pid = str(p.get("id"))
-                if pid not in seen_ids and pid not in hidden_ids:
-                    seen_ids.add(pid)
-                    merged.append(p)
-
-        return web.json_response({"products": merged})
+        return web.json_response({"products": await catalog()})
 
     photo_cache_dir = settings.db_path.parent / "tg_photo_cache"
     photo_cache_dir.mkdir(parents=True, exist_ok=True)
@@ -154,59 +141,23 @@ def create_web_app(
         except Exception:
             return web.json_response({"ok": False, "error": "Некоректний JSON запит."}, status=400)
 
-        customer_name = str(body.get("customer_name", "")).strip()
-        phone = str(body.get("phone", "")).strip()
-        city = str(body.get("city", "")).strip()
-        delivery_branch = str(body.get("delivery_branch", "")).strip()
-        items = body.get("items") or []
+        if not isinstance(body, dict):
+            return web.json_response({"ok": False, "error": "Некоректне замовлення."}, status=400)
+        try:
+            data = validate_order(body, await catalog())
+        except ValueError as exc:
+            return web.json_response({"ok": False, "error": str(exc)}, status=422)
 
-        if len(customer_name) < 2 or len(phone) < 7 or not city or not delivery_branch:
-            return web.json_response(
-                {"ok": False, "error": "Заповніть обов'язкові поля: ім'я, телефон, місто та відділення."},
-                status=400,
-            )
-
-        if not isinstance(items, list) or not items:
-            return web.json_response(
-                {"ok": False, "error": "Кошик замовлення не може бути порожнім."},
-                status=400,
-            )
-
-        sanitized_items = []
-        for item in items:
-            sanitized_items.append(
-                {
-                    "product_id": str(item.get("product_id", "")),
-                    "sku": str(item.get("sku", "")),
-                    "name": str(item.get("name", "Товар ZARTY SHOP")).strip(),
-                    "size": str(item.get("size", "-")).strip(),
-                    "quantity": max(1, min(50, int(item.get("quantity", 1)))),
-                    "price": max(0, int(item.get("price", 0))),
-                }
-            )
-
-        order = await db.create_order(
-            source="site",
-            customer_name=customer_name,
-            phone=phone,
-            telegram_username=str(body.get("telegram_username", "")).strip().lstrip("@"),
-            city=city,
-            delivery_type=str(body.get("delivery_type", "Відділення Нової Пошти")).strip(),
-            delivery_branch=delivery_branch,
-            payment_method=str(
-                body.get("payment_method", "Повна оплата за реквізитами ФОП (IBAN)")
-            ).strip(),
-            comment=str(body.get("comment", "")).strip(),
-            items=sanitized_items,
-        )
-
-        manager_notified = await notify_manager_order(
-            bot=bot,
-            db=db,
-            settings=settings,
-            order=order,
-            event_title="🆕 НОВЕ ЗАМОВЛЕННЯ З САЙТУ ZARTY SHOP",
-        )
+        order = await db.create_order(source="site", **data)
+        # Замовлення вже записано. Збій Telegram не повинен провокувати повторну покупку.
+        try:
+            manager_notified = await asyncio.wait_for(notify_manager_order(
+                bot=bot, db=db, settings=settings, order=order,
+                event_title="🆕 НОВЕ ЗАМОВЛЕННЯ З САЙТУ ZARTY SHOP",
+            ), timeout=6)
+        except Exception:
+            logger.exception("Збій сповіщення для %s", order["order_code"])
+            manager_notified = False
 
         bot_username = bot_info.get("username", "")
         bot_order_url = (
@@ -220,6 +171,7 @@ def create_web_app(
                 "ok": True,
                 "order_code": order["order_code"],
                 "total_amount": order["total_amount"],
+                "due_now": due_now(order),
                 "bot_username": bot_username,
                 "bot_order_url": bot_order_url,
                 "manager_notified": manager_notified,
@@ -250,7 +202,29 @@ def create_web_app(
         async def handle_index(_request: web.Request) -> web.FileResponse:
             return web.FileResponse(index_file)
 
+        async def product_page(request: web.Request) -> web.Response:
+            slug = request.match_info["slug"]
+            product = next((p for p in await catalog() if p["slug"] == slug), None)
+            if product is None:
+                return web.Response(status=404, text=index_file.read_text(encoding="utf-8"), content_type="text/html")
+            url = settings.site_url.rstrip("/") + "/product/" + quote(slug, safe="")
+            title = f'{product["name"]} · {product["sku"]} | ZARTY SHOP'
+            desc = f'{product["name"]} — {product["price"]} грн. ' + " ".join(product["description"].split())[:135]
+            images = product.get("images") or ["/images/brand/zarty-avatar.jpg"]
+            doc = index_file.read_text(encoding="utf-8")
+            values = {"title": title, "description": desc, "url": url,
+                      "image": urljoin(settings.site_url.rstrip("/") + "/", images[0])}
+            doc = re.sub(r"<title>.*?</title>", lambda _: "<title>" + html.escape(title) + "</title>", doc)
+            doc = re.sub(r'(<meta\s+name="description"\s+content=")[^"]*',
+                         lambda m: m[1] + html.escape(desc), doc)
+            for key, value in values.items():
+                doc = re.sub(r'(<meta property="og:' + key + r'" content=")[^"]*',
+                             lambda m: m[1] + html.escape(value), doc)
+            doc = re.sub(r'(<link rel="canonical" href=")[^"]*', lambda m: m[1] + html.escape(url), doc)
+            return web.Response(text=doc, content_type="text/html")
+
         app.router.add_get("/", handle_index)
+        app.router.add_get("/product/{slug}", product_page)
         app.router.add_static("/", path=settings.frontend_dir, show_index=False)
 
     return app

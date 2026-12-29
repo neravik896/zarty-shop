@@ -5,6 +5,7 @@ import html
 from typing import Any, Dict, Optional
 
 from config import Settings
+from storefront import due_now
 
 STATUS_LABELS = {
     "new": "🆕 Нове замовлення",
@@ -38,7 +39,12 @@ def format_payment_requisites(
     ]
     if order:
         lines.append(f"🧾 Замовлення: <b>{_esc(order['order_code'])}</b>")
-        lines.append(f"💵 Сума до сплати: <b>{format_price(order.get('total_amount', 0))}</b>")
+        amount = due_now(order)
+        balance = int(order["total_amount"]) - amount
+        if balance:
+            lines.append(f"Загальна сума: {format_price(order['total_amount'])}")
+            lines.append(f"До сплати при отриманні за товар: {format_price(balance)}")
+        lines.append(f"💵 До сплати зараз: <b>{format_price(amount)}</b>")
         lines.append("")
 
     lines.extend(
@@ -61,8 +67,11 @@ def format_client_order_summary(order: Dict[str, Any], settings: Settings) -> st
     for idx, item in enumerate(order.get("items", []), start=1):
         qty = int(item.get("quantity", 1))
         price = int(item.get("price", 0))
+        variant = f" · {_esc(item['color'])}" if item.get("color") else ""
+        if item.get("sku"):
+            variant += f" · {_esc(item['sku'])}"
         items_lines.append(
-            f"{idx}. <b>{_esc(item.get('name'))}</b>\n"
+            f"{idx}. <b>{_esc(item.get('name'))}{variant}</b>\n"
             f"   Розмір: <b>{_esc(item.get('size', '-'))}</b> | "
             f"{qty} шт. × {format_price(price)} = <b>{format_price(qty * price)}</b>"
         )
@@ -96,8 +105,9 @@ def format_manager_order_notification(
         price = int(item.get("price", 0))
         sku = item.get("sku")
         sku_part = f" [{_esc(sku)}]" if sku else ""
+        variant = f" · {_esc(item['color'])}" if item.get("color") else ""
         items_lines.append(
-            f"{idx}. <b>{_esc(item.get('name'))}</b>{sku_part}\n"
+            f"{idx}. <b>{_esc(item.get('name'))}{variant}</b>{sku_part}\n"
             f"   • Розмір: <b>{_esc(item.get('size', '-'))}</b>\n"
             f"   • Кількість: <b>{qty} шт.</b> × {format_price(price)} = <b>{format_price(qty * price)}</b>"
         )

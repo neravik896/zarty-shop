@@ -20,14 +20,14 @@ export const state = {
   cart: loadCart(),
   cartOpen: false,
   mobileMenuOpen: false,
-  lastOrder: loadLastOrder(),
+  lastOrder: readConfirmation(),
 };
 
 function loadCart() {
   try {
     const raw = localStorage.getItem(CART_STORAGE_KEY);
     const parsed = raw ? JSON.parse(raw) : [];
-    return Array.isArray(parsed) ? parsed : [];
+    return Array.isArray(parsed) ? parsed.filter(i => i && typeof i.key === "string" && Number.isInteger(i.quantity)) : [];
   } catch {
     return [];
   }
@@ -41,22 +41,49 @@ function saveCart() {
   }
 }
 
-function loadLastOrder() {
+// Попередня версія зберігала повну адресу та телефон без строку дії.
+try { localStorage.removeItem(LAST_ORDER_KEY); } catch { /* приватний режим */ }
+
+function readConfirmation() {
   try {
-    const raw = localStorage.getItem(LAST_ORDER_KEY);
-    return raw ? JSON.parse(raw) : null;
-  } catch {
-    return null;
-  }
+    const receipt = JSON.parse(sessionStorage.getItem("zarty_confirmation") || "null");
+    return receipt?.orderCode && receipt.expires > Date.now() ? receipt : null;
+  } catch { return null; }
 }
 
 export function saveLastOrder(order) {
-  state.lastOrder = order;
+  state.lastOrder = { ...order, expires: Date.now() + 30 * 60 * 1000 };
   try {
-    localStorage.setItem(LAST_ORDER_KEY, JSON.stringify(order));
-  } catch {
-    // ignore
-  }
+    // Лише коротка квитанція у поточній вкладці, без контактних даних.
+    sessionStorage.setItem("zarty_confirmation", JSON.stringify(state.lastOrder));
+  } catch { /* приватний режим */ }
+}
+
+export function reconcileCart() {
+  const products = new Map(state.products.map(p => [p.id, p]));
+  let changed = false;
+  if (!products.size) return false;
+  state.cart = state.cart.flatMap(item => {
+    const p = products.get(item?.productId);
+    if (p?.colors.length > 1 && !item.color) {
+      const match = p.colors.find(c => item.name?.toLowerCase().endsWith("(" + c.toLowerCase() + ")"));
+      if (match) {
+        item = { ...item, color: match, key: item.key + "__" + match };
+        changed = true;
+      }
+    }
+    if (!p?.inStock || !p.sizes.includes(item.size) ||
+        (p.colors.length > 1 && !p.colors.includes(item.color)) ||
+        (item.color && !p.colors.includes(item.color)) ||
+        !Number.isInteger(item.quantity) || item.quantity < 1 || item.quantity > 20) {
+      changed = true;
+      return [];
+    }
+    if (item.price !== p.price) changed = true;
+    return [{ ...item, name: p.name, price: p.price, sku: p.sku, slug: p.slug, image: p.images[0] || "" }];
+  });
+  saveCart();
+  return changed;
 }
 
 export function formatPrice(amount) {
@@ -72,13 +99,14 @@ export function getCartTotal() {
   return state.cart.reduce((sum, item) => sum + item.price * item.quantity, 0);
 }
 
-export function addToCart(product, size, quantity = 1) {
+export function addToCart(product, size, quantity = 1, color = "") {
   const safeQty = Math.max(1, Math.min(20, Number(quantity) || 1));
-  const key = `${product.id}__${size}`;
+  const key = `${product.id}__${size}${color ? "__" + color : ""}`;
   const existing = state.cart.find((item) => item.key === key);
 
   if (existing) {
-    existing.quantity = Math.min(20, existing.quantity + safeQty);
+    if (existing.quantity + safeQty > 20) return false;
+    existing.quantity += safeQty;
   } else {
     state.cart.push({
       key,
@@ -88,11 +116,13 @@ export function addToCart(product, size, quantity = 1) {
       name: product.name,
       price: product.price,
       size,
+      color,
       quantity: safeQty,
       image: product.images[0] || "",
     });
   }
   saveCart();
+  return true;
 }
 
 export function updateCartQuantity(key, delta) {
@@ -194,9 +224,9 @@ export function escapeHtml(str) {
     .replace(/'/g, "&#39;");
 }
 
-export function buildManagerAskUrl(product, selectedSize) {
+export function buildManagerAskUrl(product, selectedSize, color = "") {
   const text = `Вітаю! Цікавить товар з ZARTY SHOP: ${product.name} (${product.sku})${
     selectedSize ? `, розмір ${selectedSize}` : ""
-  }. Підкажіть, будь ласка, щодо наявності та замірів.`;
+  }${color ? `, колір: ${color}` : ""}. Підкажіть, будь ласка, щодо наявності та замірів.`;
   return `${SHOP_CONFIG.managerUrl}?text=${encodeURIComponent(text)}`;
 }

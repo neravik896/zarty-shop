@@ -17,24 +17,24 @@ export function renderProductCard(product) {
 
   return `
     <article class="product-card ${product.inStock ? "" : "product-card--out"}" data-product-slug="${escapeHtml(product.slug)}">
-      <a href="#/product/${encodeURIComponent(product.slug)}" class="product-card__media">
+      <a href="/product/${encodeURIComponent(product.slug)}" class="product-card__media">
         ${
           mainImg
             ? `<img
                 src="${escapeHtml(mainImg)}"
                 alt="${escapeHtml(product.name)}"
                 class="product-card__img product-card__img--primary"
-                loading="lazy"
+                loading="lazy" decoding="async" width="400" height="500"
               />`
             : `<div class="product-card__placeholder">ZARTY SHOP</div>`
         }
         ${
           secondImg
             ? `<img
-                src="${escapeHtml(secondImg)}"
-                alt="${escapeHtml(product.name)} — вигляд 2"
+                data-src="${escapeHtml(secondImg)}"
+                alt="" aria-hidden="true"
                 class="product-card__img product-card__img--secondary"
-                loading="lazy"
+                loading="lazy" decoding="async" width="400" height="500"
               />`
             : ""
         }
@@ -55,19 +55,11 @@ export function renderProductCard(product) {
         </div>
 
         <h3 class="product-card__title">
-          <a href="#/product/${encodeURIComponent(product.slug)}">${escapeHtml(product.name)}</a>
+          <a href="/product/${encodeURIComponent(product.slug)}">${escapeHtml(product.name)}</a>
         </h3>
 
-        <div class="product-card__sizes" aria-label="Доступні розміри">
-          ${(product.sizes.some((s) => !SHOP_CONFIG.allSizes.includes(s))
-            ? product.sizes
-            : SHOP_CONFIG.allSizes
-          )
-            .map((sz) => {
-              const available = product.sizes.includes(sz);
-              return `<span class="size-pill ${available ? "" : "size-pill--off"}">${escapeHtml(sz)}</span>`;
-            })
-            .join("")}
+        <div class="product-card__sizes" role="group" aria-label="Доступні розміри">
+          ${product.sizes.map(sz => `<span class="size-pill">${escapeHtml(sz)}</span>`).join("")}
         </div>
 
         <div class="product-card__footer">
@@ -81,8 +73,8 @@ export function renderProductCard(product) {
           </div>
 
           <a
-            href="#/product/${encodeURIComponent(product.slug)}"
-            class="btn btn--primary btn--sm"
+            href="/product/${encodeURIComponent(product.slug)}"
+            class="btn btn--primary btn--sm" aria-label="Детальніше про ${escapeHtml(product.name)} · ${escapeHtml(product.sku)}"
           >
             Детальніше
           </a>
@@ -109,7 +101,7 @@ export function renderRequisitesCard({ compact = false, orderCode = "", amount =
       <div class="requisites-card__header">
         <div>
           <span class="requisites-card__eyebrow">Офіційні реквізити для оплати</span>
-          <h3 class="requisites-card__title">${escapeHtml(SHOP_CONFIG.paymentRequisites.title)}</h3>
+          <h2 class="requisites-card__title">${escapeHtml(SHOP_CONFIG.paymentRequisites.title)}</h2>
         </div>
         <button
           type="button"
@@ -128,7 +120,7 @@ export function renderRequisitesCard({ compact = false, orderCode = "", amount =
       ${
         amount
           ? `<div class="requisites-card__summary">
-              <span>${orderCode ? `Замовлення <strong>${escapeHtml(orderCode)}</strong> • ` : ""}Сума до сплати:</span>
+              <span>${orderCode ? `Замовлення <strong>${escapeHtml(orderCode)}</strong> • ` : ""}До сплати зараз:</span>
               <strong class="requisites-card__amount">${formatPrice(amount)}</strong>
             </div>`
           : ""
@@ -182,7 +174,7 @@ export function renderDeliveryInfoBlock({ includeRequisites = true } = {}) {
     <div class="info-grid">
       <div class="info-card">
         <div class="info-card__icon" aria-hidden="true">🚚</div>
-        <h3 class="info-card__title">Доставка Новою Поштою</h3>
+        <h2 class="info-card__title">Доставка Новою Поштою</h2>
         <ul class="info-list">
           <li>Відправка по всій Україні у <strong>відділення, поштомат або кур'єром</strong>.</li>
           <li>Термін доставки: <strong>1–3 робочих дні</strong>.</li>
@@ -194,7 +186,7 @@ export function renderDeliveryInfoBlock({ includeRequisites = true } = {}) {
 
       <div class="info-card">
         <div class="info-card__icon" aria-hidden="true">🏦</div>
-        <h3 class="info-card__title">Оплата за реквізитами ФОП</h3>
+        <h2 class="info-card__title">Оплата за реквізитами ФОП</h2>
         <ul class="info-list">
           <li><strong>Повна оплата на рахунок ФОП (IBAN)</strong> — вигідно та без комісії за накладений платіж Нової Пошти.</li>
           <li><strong>Накладений платіж (Нова Пошта)</strong> — можливий за мінімальною передплатою <strong>${SHOP_CONFIG.prepaymentAmount} грн</strong> на офіційний рахунок ФОП (страховка доставки в обидві сторони).</li>
@@ -215,7 +207,7 @@ export function renderReturnsInfoBlock() {
     <div class="info-grid">
       <div class="info-card">
         <div class="info-card__icon" aria-hidden="true">🔄</div>
-        <h3 class="info-card__title">Обмін розміру або моделі</h3>
+        <h2 class="info-card__title">Обмін розміру або моделі</h2>
         <ul class="info-list">
           <li>Якщо розмір не підійшов — ми швидко обміняємо товар протягом <strong>14 календарних днів</strong> з моменту отримання.</li>
           <li>Товар має бути без слідів носіння, прання, зі збереженими фірмовими бірками та упаковкою.</li>
@@ -225,7 +217,7 @@ export function renderReturnsInfoBlock() {
 
       <div class="info-card">
         <div class="info-card__icon" aria-hidden="true">🛡️</div>
-        <h3 class="info-card__title">Повернення коштів</h3>
+        <h2 class="info-card__title">Повернення коштів</h2>
         <ul class="info-list">
           <li>Повернення можливе протягом <strong>14 днів</strong> відповідно до Закону України «Про захист прав споживачів».</li>
           <li>Перевіряйте посилку безпосередньо у відділенні Нової Пошти.</li>
@@ -243,7 +235,7 @@ export function renderReturnsInfoBlock() {
 export function renderSizeChartModal() {
   return `
     <div class="modal__header">
-      <h3 class="modal__title">Таблиця розмірів ZARTY SHOP</h3>
+      <h3 id="modal-title" class="modal__title">Таблиця розмірів ZARTY SHOP</h3>
       <button type="button" class="icon-btn" data-close-modal aria-label="Закрити">✕</button>
     </div>
     <div class="modal__body">
@@ -267,6 +259,7 @@ export function renderSizeChartModal() {
             <tr><td><strong>M</strong></td><td>172–181</td><td>68–78</td><td>96–102</td><td>80–86</td></tr>
             <tr><td><strong>L</strong></td><td>178–187</td><td>78–88</td><td>102–110</td><td>86–94</td></tr>
             <tr><td><strong>XL</strong></td><td>184–195</td><td>88–102</td><td>110–118</td><td>94–104</td></tr>
+            <tr><td><strong>XXL</strong></td><td colspan="4">Уточніть заміри конкретної моделі в менеджера</td></tr>
           </tbody>
         </table>
       </div>

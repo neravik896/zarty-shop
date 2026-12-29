@@ -16,7 +16,7 @@ CATEGORY_RULES: List[Tuple[str, str, Sequence[str]]] = [
     (
         "hoodies",
         "Худі, зіпки та кофти",
-        ("худі", "худи", "зіпк", "зипк", "зіп", "зип", "світшот", "свитшот", "кофт", "фліс", "толстовк", "светр", "свитер", "кардиган", "лонгслів", "лонгслив", "hoodie", "sweatshirt"),
+        ("худі", "худи", "зіпк", "зипк", "зіп", "зип", "світшот", "свитшот", "кофт", "фліс", "толстовк", "светр", "світер", "свитер", "кардиган", "лонгслів", "лонгслив", "hoodie", "sweatshirt"),
     ),
     (
         "tshirts",
@@ -36,12 +36,12 @@ CATEGORY_RULES: List[Tuple[str, str, Sequence[str]]] = [
     (
         "bags",
         "Сумки та гаманці",
-        ("сумк", "рюкзак", "ранец", "бананк", "клатч", "гаманец", "кошелек", "портмоне", "барсетк", "bag", "wallet"),
+        ("сумк", "месенджер через плече", "рюкзак", "ранец", "бананк", "клатч", "гаманец", "кошелек", "портмоне", "барсетк", "bag", "wallet"),
     ),
     (
         "accessories",
         "Аксесуари та прикраси",
-        ("ремін", "ремен", "годинник", "часы", "підвіск", "подвеск", "браслет", "ланцюж", "цепочк", "шапк", "кепк", "бейсболк", "балаклав", "рукавиц", "рукавичк", "перчатк", "шарф", "окуляр", "шкарпет", "носк", "панам", "парфум", "cap", "beanie", "watch"),
+        ("ремін", "ремен", "годинник", "часы", "підвіск", "подвеск", "браслет", "ланцюж", "цепочк", "шапк", "кепк", "бейсболк", "балаклав", "рукавиц", "рукавичк", "перчатк", "шарф", "баф", "окуляр", "шкарпет", "носк", "панам", "парфум", "cap", "beanie", "watch"),
     ),
 ]
 
@@ -185,11 +185,21 @@ def _extract_sizes(text: str, category: str = "") -> List[str]:
     size_lines = [ln for ln in text.splitlines() if re.search(r"розмір|размер|size", ln, re.IGNORECASE)]
     blob = "\n".join(size_lines) if size_lines else text
 
+    if size_lines and category in ("shoes", "bottoms"):
+        sizes = re.findall(r"\b(?:[2-4][0-9]|50)\b", blob)
+        if sizes and not re.search(r"[xх×]|см", blob, re.I):
+            if len(sizes) == 2 and re.search(r"\d\s*[-–—]\s*\d", blob):
+                lo, hi = map(int, sizes)
+                if 0 < hi - lo <= 15:
+                    return [str(n) for n in range(lo, hi + 1)]
+            return list(dict.fromkeys(sizes))
     if re.search(r"універсальн|универсальн|one\s*size|регулюється", blob, re.IGNORECASE):
         return ["One Size"]
     if size_lines and re.search(r"\d+\s*[xх×]\s*\d+", blob, re.IGNORECASE):
         return ["One Size"]
 
+    if size_lines:
+        blob = blob.upper().translate(str.maketrans("СМЛХ", "SMLX"))
     rng = re.search(
         r"(?<![A-Za-zА-Яа-яІіЇїЄє])(XS|ХС|S|С|M|М|L|Л|XL|ХЛ|XXL|ХХЛ|2XL)\s*[-–—]\s*(XS|ХС|S|С|M|М|L|Л|XL|ХЛ|XXL|ХХЛ|2XL)(?![A-Za-zА-Яа-яІіЇїЄє])",
         blob,
@@ -227,7 +237,7 @@ def _detect_category(name: str, text: str) -> Tuple[str, str]:
 
 
 def _extract_field(text: str, labels: Sequence[str]) -> str:
-    pattern = r"(?:^|\n)\s*(?:[^\w\n]{0,6}\s*)?(?:" + "|".join(labels) + r")\s*[:\-–—]\s*(.+)"
+    pattern = r"(?:^|\n)\s*(?:[^\w\n]{0,6}\s*)?(?:" + "|".join(labels) + r")[ \t]*[:\-–—][ \t]*(\S[^\n]*)"
     m = re.search(pattern, text, flags=re.IGNORECASE)
     return _strip_decor(m.group(1)) if m else ""
 
@@ -250,7 +260,7 @@ def _extract_colors(text: str) -> str:
             if not ln or KEYCAP_PRICE_LINE_RE.match(ln) or any(n in low for n in FOOTER_NOISE_PATTERNS) or any(d in low for d in DROP_LINE_PATTERNS):
                 break
             c = _strip_decor(ln)
-            if c and len(c) < 45:
+            if c and len(c) < 45 and ":" not in c and not re.search(r"бірки|етикетки|зберігає тепло", c, re.I):
                 colors.append(c)
             else:
                 break
@@ -299,7 +309,7 @@ def parse_channel_post_to_product(
     category, category_label = _detect_category(title, raw)
     sizes = _extract_sizes(raw, category=category)
     material = _extract_field(raw, ("матеріал", "материал", "склад", "состав", "тканина", "ткань"))
-    fit = _extract_field(raw, ("крій", "крой", "посадка", "сезон", "fit"))
+    fit = _extract_field(raw, ("крій", "крой", "посадка", "fit"))
     low_all = raw.lower()
     in_stock = not any(pat in low_all for pat in OUT_OF_STOCK_PATTERNS)
 
