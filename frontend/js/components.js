@@ -21,7 +21,7 @@ export function renderProductCard(product) {
         ${
           mainImg
             ? `<img
-                src="${escapeHtml(mainImg)}"
+                src="${escapeHtml(product.preview || mainImg)}" data-original="${escapeHtml(mainImg)}"
                 alt="${escapeHtml(product.name)}"
                 class="product-card__img product-card__img--primary"
                 loading="lazy" decoding="async" width="400" height="500"
@@ -58,6 +58,7 @@ export function renderProductCard(product) {
           <a href="/product/${encodeURIComponent(product.slug)}">${escapeHtml(product.name)}</a>
         </h3>
 
+        <span class="product-card__sku">${escapeHtml(product.sku)}</span>
         <div class="product-card__sizes" role="group" aria-label="Доступні розміри">
           ${product.sizes.map(sz => `<span class="size-pill">${escapeHtml(sz)}</span>`).join("")}
         </div>
@@ -177,7 +178,7 @@ export function renderDeliveryInfoBlock({ includeRequisites = true } = {}) {
         <h2 class="info-card__title">Доставка Новою Поштою</h2>
         <ul class="info-list">
           <li>Відправка по всій Україні у <strong>відділення, поштомат або кур'єром</strong>.</li>
-          <li>Термін доставки: <strong>1–3 робочих дні</strong>.</li>
+          <li>Термін доставки: <strong>1–3 робочі дні</strong>.</li>
           <li>Замовлення, оформлені та підтверджені до 16:00, відправляємо того ж дня.</li>
           <li>Після відправки ви отримаєте ТТН у Telegram.</li>
           <li>Вартість доставки розраховується за тарифами «Нової Пошти».</li>

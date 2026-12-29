@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import re
+from storefront import color_fields
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
@@ -23,6 +24,7 @@ CATEGORY_RULES: List[Tuple[str, str, Sequence[str]]] = [
         "Футболки та поло",
         ("футболк", "поло", "майк", "t-shirt", "tshirt", "tee"),
     ),
+    ("underwear", "Нижня білизна", ("нижня білизна", "боксер")),
     (
         "bottoms",
         "Штани, шорти та костюми",
@@ -243,28 +245,11 @@ def _extract_field(text: str, labels: Sequence[str]) -> str:
 
 
 def _extract_colors(text: str) -> str:
+    lines = [_strip_decor(line) for line in text.splitlines()
+             if not KEYCAP_PRICE_LINE_RE.match(line.strip())]
     direct = _extract_field(text, ("колір", "цвет", "color"))
-    if direct:
-        return direct
-    colors: List[str] = []
-    capture = False
-    for ln in [x.strip() for x in text.splitlines()]:
-        low = ln.lower()
-        if "кольор" in low or "цвет" in low:
-            capture = True
-            after = _strip_decor(re.sub(r"^.*?:", "", ln).strip())
-            if after and len(after) < 40:
-                colors.append(after)
-            continue
-        if capture:
-            if not ln or KEYCAP_PRICE_LINE_RE.match(ln) or any(n in low for n in FOOTER_NOISE_PATTERNS) or any(d in low for d in DROP_LINE_PATTERNS):
-                break
-            c = _strip_decor(ln)
-            if c and len(c) < 45 and ":" not in c and not re.search(r"бірки|етикетки|зберігає тепло", c, re.I):
-                colors.append(c)
-            else:
-                break
-    return ", ".join(dict.fromkeys(colors))
+    colors, _ = color_fields(lines, direct)
+    return ", ".join(colors)
 
 
 def parse_channel_post_to_product(
@@ -285,7 +270,9 @@ def parse_channel_post_to_product(
     raw_lines = [ln.strip() for ln in raw.splitlines() if ln.strip()]
     color = _extract_colors(raw)
     title = _clean_title(raw_lines[0])
-    if color:
+    if "боксери" in title.lower() and "в упаковці 3 шт" in raw.lower():
+        color = ""
+    if color and "," not in color:
         first_color = color.split(",")[0].strip()
         if first_color:
             first_color = first_color[0].upper() + first_color[1:]

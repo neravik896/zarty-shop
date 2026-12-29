@@ -100,3 +100,52 @@ class API(AioHTTPTestCase):
         self.assertFalse(data["manager_notified"])
         self.assertEqual(data["due_now"], 749)
         self.assertEqual(len(await self.db.get_recent_orders()), 1)
+
+    async def test_public_paths_and_metadata(self):
+        for page in ("delivery", "returns", "payment", "checkout", "order-success", "product/1/"):
+            response = await self.client.get("/" + page)
+            self.assertEqual((response.status, response.content_type), (200, "text/html"))
+        self.assertIn('property="og:type" content="product"', await response.text())
+        for page in ("missing", "product/", "data/products.json"):
+            response = await self.client.get("/" + page)
+            self.assertEqual((response.status, response.content_type), (404, "text/html"))
+            self.assertIn("Повернутися", await response.text())
+        self.assertIn("/sitemap.xml", await (await self.client.get("/robots.txt")).text())
+        xml = await (await self.client.get("/sitemap.xml")).text()
+        self.assertIn("/product/shirt", xml)
+        self.assertNotIn("checkout", xml)
+
+    async def test_web_policy(self):
+        r = await self.client.get("/api/products")
+        self.assertNotIn("Access-Control-Allow-Origin", r.headers)
+        self.assertIn("Content-Security-Policy", r.headers)
+        self.assertEqual((await self.client.get("/api/products", headers={"If-None-Match": r.headers["ETag"]})).status, 304)
+        other = {"Origin": "https://other.test"}
+        self.assertEqual((await self.client.post("/api/orders", json=self.body, headers=other)).status, 403)
+        self.assertEqual(await self.db.get_recent_orders(), [])
+        ok = await self.client.options("/api/orders", headers={"Origin": self.cfg.site_url})
+        self.assertEqual(ok.headers["Access-Control-Allow-Origin"], self.cfg.site_url)
+
+
+class Regressions(unittest.TestCase):
+    def test_post(self):
+        from channel_parser import _extract_colors
+        post = "Колір: чорний\nНаявність кольорів:\nБілий\nСиній\nUAH"
+        self.assertEqual(_extract_colors(post), "Білий, Синій")
+        item = present_product(dict(name="Шапки (Чорний)", color="Чорний", description=post))
+        self.assertEqual(item["colors"], ["Білий", "Синій"])
+        self.assertEqual(item["name"], "Шапки")
+        self.assertNotIn("чорний", item["description"])
+
+    def test_contact(self):
+        from storefront import validate_order
+        product = dict(id="1", sku="A", name="A", sizes=["S"], colors=[], price=1)
+        body = dict(customer_name="Іван - Петренко", phone="+380.99.123–45.67", city="Київ",
+                    telegram_username="https://t.me/example_name", delivery_type=DELIVERY[0], delivery_branch="12",
+                    payment_method=FULL, total_amount=1, items=[dict(product_id="1", quantity=1, price=1, size="S")])
+        data = validate_order(body, [product])
+        self.assertEqual(data["telegram_username"], "example_name")
+        self.assertEqual(data["phone"], "+380991234567")
+        for change in (dict(phone="0000000000"), dict(telegram_username="@abcd"), dict(telegram_username="@abc__def")):
+            with self.assertRaises(ValueError):
+                validate_order({**body, **change}, [product])

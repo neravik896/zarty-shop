@@ -624,6 +624,14 @@ textarea {
   display: none;
 }
 
+@media (min-width: 768px) {
+  .category-tabs { flex-wrap: wrap; overflow: visible; }
+}
+
+.catalog-more { display: flex; margin: 24px auto 0; }
+.product-card__sku { font-size: 12px; color: var(--text-secondary); }
+.success-panel__badge.is-pending { color: #72420c; background: #fff2ca; }
+
 .category-tab {
   display: inline-flex;
   align-items: center;
@@ -846,7 +854,7 @@ textarea {
   transform: scale(1.04);
 }
 
-.product-card:hover .product-card__img--secondary {
+.product-card:hover .product-card__img--secondary.is-loaded {
   opacity: 1;
 }
 
@@ -1783,6 +1791,7 @@ textarea {
 }
 
 .cart-item__title {
+  display: block;
   font-size: 14px;
   font-weight: 700;
   color: var(--text-main);
@@ -1957,7 +1966,8 @@ textarea {
 /* ---------- Тости ---------- */
 .toast-container {
   position: fixed;
-  right: 20px;
+  right: 12px;
+  max-width: calc(100vw - 24px);
   bottom: 20px;
   z-index: 90;
   display: flex;
@@ -1965,7 +1975,23 @@ textarea {
   gap: 10px;
 }
 
+.toast button {
+  flex-shrink: 0;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  color: inherit;
+  background: transparent;
+  border: 0;
+  font-size: 22px;
+  cursor: pointer;
+}
+
 .toast {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  overflow-wrap: anywhere;
   background: var(--blue-deep);
   color: #ffffff;
   padding: 13px 18px;
@@ -1974,7 +2000,7 @@ textarea {
   box-shadow: var(--shadow-md);
   font-size: 14px;
   font-weight: 600;
-  max-width: 340px;
+  max-width: min(340px, calc(100vw - 24px));
   animation: toastIn 0.22s ease;
 }
 
@@ -2055,9 +2081,6 @@ textarea {
 }
 
 @media (max-width: 900px) {
-  .nav {
-    display: none;
-  }
   .burger-btn {
     display: inline-flex;
   }

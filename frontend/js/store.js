@@ -17,6 +17,7 @@ export const state = {
     search: "",
     sort: "featured",
   },
+  visibleCount: 24,
   cart: loadCart(),
   cartOpen: false,
   mobileMenuOpen: false,
@@ -63,25 +64,28 @@ export function reconcileCart() {
   const products = new Map(state.products.map(p => [p.id, p]));
   let changed = false;
   if (!products.size) return false;
-  state.cart = state.cart.flatMap(item => {
-    const p = products.get(item?.productId);
-    if (p?.colors.length > 1 && !item.color) {
-      const match = p.colors.find(c => item.name?.toLowerCase().endsWith("(" + c.toLowerCase() + ")"));
-      if (match) {
-        item = { ...item, color: match, key: item.key + "__" + match };
-        changed = true;
-      }
-    }
-    if (!p?.inStock || !p.sizes.includes(item.size) ||
-        (p.colors.length > 1 && !p.colors.includes(item.color)) ||
-        (item.color && !p.colors.includes(item.color)) ||
-        !Number.isInteger(item.quantity) || item.quantity < 1 || item.quantity > 20) {
+  const merged = new Map();
+  for (const item of state.cart) {
+    const p = products.get(item.productId);
+    if (!p?.inStock || !p.sizes.includes(item.size) || item.quantity < 1 || item.quantity > 20) {
       changed = true;
-      return [];
+      continue;
     }
-    if (item.price !== p.price) changed = true;
-    return [{ ...item, name: p.name, price: p.price, sku: p.sku, slug: p.slug, image: p.images[0] || "" }];
-  });
+    const match = p.colors.find(c => item.color ? c.toLowerCase() === String(item.color).toLowerCase() :
+      String(item.name).toLowerCase().endsWith("(" + c.toLowerCase() + ")"));
+    if (!match && (p.colors.length > 1 || item.color)) {
+      changed = true;
+      continue;
+    }
+    const color = p.colors.length > 1 ? match : "";
+    const key = variantKey(p.id, item.size, color);
+    const previous = merged.get(key);
+    if (previous || item.key !== key || item.price !== p.price || item.name !== p.name) changed = true;
+    merged.set(key, { key, productId: p.id, name: p.name, price: p.price, sku: p.sku, slug: p.slug,
+      size: item.size, color, quantity: Math.min(20, (previous?.quantity || 0) + item.quantity),
+      image: p.images[0] || "" });
+  }
+  state.cart = Array.from(merged.values());
   saveCart();
   return changed;
 }
@@ -99,14 +103,19 @@ export function getCartTotal() {
   return state.cart.reduce((sum, item) => sum + item.price * item.quantity, 0);
 }
 
-export function addToCart(product, size, quantity = 1, color = "") {
+function variantKey(id, size, color) {
+  return `${id}__${size}${color ? "__" + color : ""}`;
+}
+
+export function addToCart(product, size, quantity = 1, color = "", replaceQuantity = false) {
   const safeQty = Math.max(1, Math.min(20, Number(quantity) || 1));
-  const key = `${product.id}__${size}${color ? "__" + color : ""}`;
+  const key = variantKey(product.id, size, color);
   const existing = state.cart.find((item) => item.key === key);
 
   if (existing) {
-    if (existing.quantity + safeQty > 20) return false;
-    existing.quantity += safeQty;
+    const next = replaceQuantity ? safeQty : existing.quantity + safeQty;
+    if (next > 20) return false;
+    existing.quantity = next;
   } else {
     state.cart.push({
       key,
@@ -150,14 +159,16 @@ export function clearCart() {
 export function getFilteredProducts() {
   const { category, size, inStockOnly, search, sort } = state.filters;
   const q = search.trim().toLowerCase();
+  const words = q.split(/\s+/).filter(Boolean);
 
   let list = state.products.filter((product) => {
+    if (product.duplicateOf && !q.includes(product.sku.toLowerCase().replace(/^zs-/, ""))) return false;
     if (category !== "all" && product.category !== category) return false;
     if (size !== "all" && !product.sizes.includes(size)) return false;
     if (inStockOnly && !product.inStock) return false;
     if (q) {
       const hay = `${product.name} ${product.description} ${product.sku} ${product.categoryLabel} ${product.color}`.toLowerCase();
-      if (!hay.includes(q)) return false;
+      if (!words.every(word => hay.includes(word))) return false;
     }
     return true;
   });
@@ -174,10 +185,17 @@ export function getFilteredProducts() {
       break;
     case "featured":
     default:
-      list = [...list].sort((a, b) => {
+      // На початку стрічки показуємо нові моделі з різних категорій.
+      const next = new Map(), rank = new Map();
+      for (const item of list) {
+        const count = next.get(item.category) || 0;
+        rank.set(item, count);
+        next.set(item.category, count + 1);
+      }
+      list.sort((a, b) => {
         if (a.inStock !== b.inStock) return a.inStock ? -1 : 1;
         if (a.featured !== b.featured) return a.featured ? -1 : 1;
-        return 0;
+        return rank.get(a) - rank.get(b);
       });
       break;
   }
@@ -190,10 +208,12 @@ export function getAvailableCategories() {
   seen.set("all", {
     id: "all",
     label: SHOP_CONFIG.categoryLabels.all,
-    count: state.products.length,
+    count: 0,
   });
 
   for (const p of state.products) {
+    if (p.duplicateOf) continue;
+    seen.get("all").count += 1;
     const id = p.category || "other";
     if (!seen.has(id)) {
       seen.set(id, {
@@ -209,7 +229,7 @@ export function getAvailableCategories() {
 }
 
 export function getSimilarProducts(currentProduct, limit = 4) {
-  const others = state.products.filter((p) => p.id !== currentProduct.id && p.inStock);
+  const others = state.products.filter((p) => p.id !== currentProduct.id && !p.duplicateOf && p.sku !== currentProduct.duplicateOf && p.inStock);
   const sameCategory = others.filter((p) => p.category === currentProduct.category);
   const rest = others.filter((p) => p.category !== currentProduct.category);
   return [...sameCategory, ...rest].slice(0, limit);

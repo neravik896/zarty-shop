@@ -2,7 +2,7 @@
  * ZARTY SHOP — Головний модуль інтернет-магазину (SPA, український інтерфейс)
  */
 import { SHOP_CONFIG } from "./config.js";
-import { checkBotHealth, fetchProducts, submitOrder } from "./api.js";
+import { fetchProducts, submitOrder } from "./api.js";
 import {
   addToCart,
   buildManagerAskUrl,
@@ -57,6 +57,7 @@ const productViewState = {
    Ініціалізація
    ========================================================================== */
 let checkoutDraft = {};
+const PAGE_SIZE = 24;
 let submitting = false;
 let cartWarning = "";
 let catalogScroll = 0;
@@ -73,8 +74,6 @@ async function init() {
   updateCartUI();
   if (!["catalog", "product", "checkout"].includes(getRoute().name)) renderRoute();
 
-  // Паралельно завантажуємо каталог і перевіряємо статус API бота
-  checkBotHealth();
   await loadCatalog();
 }
 
@@ -118,6 +117,7 @@ function filteredSizes() {
 
 function resetSelection(category = "all") {
   state.filters = { category, size: "all", search: "", sort: "featured", inStockOnly: false };
+  state.visibleCount = PAGE_SIZE;
   categoryJump = true;
   navigate("#/");
 }
@@ -127,7 +127,7 @@ function resetSelection(category = "all") {
    ========================================================================== */
 function getRoute() {
   const raw = location.hash.slice(1) || location.pathname;
-  const [path] = raw.split("?");
+  const path = raw.split("?")[0].replace(/\/+$/, "") || "/";
   if (path.startsWith("/product/")) {
     try {
       return { name: "product", slug: decodeURIComponent(path.slice("/product/".length)) };
@@ -142,7 +142,7 @@ function getRoute() {
 }
 
 function navigate(hash) {
-  if (location.pathname.startsWith("/product/")) {
+  if (location.pathname !== "/") {
     history.pushState(null, "", "/" + hash);
     renderRoute();
   } else if (window.location.hash === hash) {
@@ -166,7 +166,7 @@ function renderRoute() {
   if (state.cartOpen) closeCartDrawer();
   if (state.mobileMenuOpen) closeMobileMenu();
   const route = getRoute();
-  if (route.name !== "product" && location.pathname.startsWith("/product/")) {
+  if (location.hash.startsWith("#/") && location.pathname !== "/") {
     history.replaceState(null, "", "/" + location.hash);
   }
   updateActiveNav(route.name);
@@ -200,12 +200,13 @@ function renderRoute() {
   const title = product ? `${product.name} · ${product.sku}` : appEl.querySelector("h1")?.textContent;
   document.title = route.name === "catalog" ? "ZARTY SHOP — Інтернет-магазин сучасного одягу" :
     title ? `${title} | ZARTY SHOP` : "ZARTY SHOP";
-  const url = product ? `/product/${encodeURIComponent(product.slug)}` : "/";
+  const url = product ? `/product/${encodeURIComponent(product.slug)}` :
+    route.name === "catalog" ? "/" : route.name === "product" ? location.pathname : "/" + route.name;
   document.querySelector("link[rel=canonical]").href = new URL(url, location.origin).href;
-  const description = product ? `${product.name} — ${formatPrice(product.price)}. ${product.description.slice(0, 115)}` :
+  const description = product ? `${product.name} — ${formatPrice(product.price)}. ${product.description.replace(/\s+/g, " ").slice(0, 115)}` :
     (route.name === "catalog" ? "Вуличний одяг, взуття та аксесуари ZARTY SHOP з доставкою Новою Поштою по Україні. Оберіть модель, колір і розмір." : document.title);
   document.querySelector('meta[name=description]').content = description;
-  const meta = { title: document.title, description, url: location.origin + url,
+  const meta = { type: product ? "product" : "website", title: document.title, description, url: location.origin + url,
     image: product?.images?.[0] || location.origin + "/images/brand/zarty-avatar.jpg" };
   Object.entries(meta).forEach(([k,v]) => document.querySelector(`meta[property="og:${k}"]`).content = v);
   if (route.name === "catalog" && categoryJump) {
@@ -220,6 +221,27 @@ function renderRoute() {
 /* ==========================================================================
    Сторінка 1: Головна + Каталог
    ========================================================================== */
+function renderSizeChips() {
+  return `
+              <span class="size-filter-label">Розмір:</span>
+              <button
+                type="button"
+                class="size-chip ${state.filters.size === "all" ? "is-active" : ""}"
+                aria-pressed="${state.filters.size === "all"}" data-filter-size="all"
+              >Усі</button>
+              ${filteredSizes()
+                .map(
+                  (sz) => `
+                <button
+                  type="button"
+                  class="size-chip ${state.filters.size === sz ? "is-active" : ""}"
+                  aria-pressed="${state.filters.size === sz}" data-filter-size="${escapeHtml(sz)}"
+                >${escapeHtml(sz)}</button>
+              `
+                )
+                .join("")}`;
+}
+
 function renderCatalogPage() {
   const categories = getAvailableCategories();
   const filtered = getFilteredProducts();
@@ -252,10 +274,9 @@ function renderCatalogPage() {
         <div class="hero__card">
           <div class="hero__brand-row">
             <img
-              src="/images/brand/zarty-avatar.jpg"
+              src="/images/brand/zarty-small.webp"
               alt="ZARTY SHOP"
               class="hero__avatar" width="64" height="64"
-              onerror="this.style.display='none';"
             />
             <div>
               <div style="font-weight:800;font-size:18px;letter-spacing:0.03em;">ZARTY SHOP</div>
@@ -331,28 +352,12 @@ function renderCatalogPage() {
             </div>
 
             <div class="size-filter-group" role="group" aria-label="Фільтр за розміром">
-              <span class="size-filter-label">Розмір:</span>
-              <button
-                type="button"
-                class="size-chip ${state.filters.size === "all" ? "is-active" : ""}"
-                aria-pressed="${state.filters.size === "all"}" data-filter-size="all"
-              >Усі</button>
-              ${filteredSizes()
-                .map(
-                  (sz) => `
-                <button
-                  type="button"
-                  class="size-chip ${state.filters.size === sz ? "is-active" : ""}"
-                  aria-pressed="${state.filters.size === sz}" data-filter-size="${escapeHtml(sz)}"
-                >${escapeHtml(sz)}</button>
-              `
-                )
-                .join("")}
+              ${renderSizeChips()}
             </div>
           </div>
 
           <div class="filters-bar__right">
-            <label class="toggle-check">
+            <label class="toggle-check" ${state.products.some(p => !p.inStock) ? "" : "hidden"}>
               <input
                 type="checkbox"
                 id="filter-in-stock"
@@ -404,10 +409,18 @@ function renderCatalogGridMarkup(products) {
       </div>
     `;
   }
-  return `<div class="products-grid">${products.map(renderProductCard).join("")}</div>`;
+  return `<div class="products-grid">${products.slice(0, state.visibleCount).map(renderProductCard).join("")}</div>
+    ${moreButton(products.length)}`;
+}
+
+function moreButton(total) {
+  const left = total - state.visibleCount;
+  return left > 0 ? `<button class="btn btn--outline catalog-more" type="button" data-more>
+    Показати ще ${Math.min(PAGE_SIZE, left)} · залишилося ${left}</button>` : "";
 }
 
 function updateCatalogGridOnly() {
+  state.visibleCount = PAGE_SIZE;
   const filtered = getFilteredProducts();
   const gridWrap = document.getElementById("catalog-grid-wrap");
   const countEl = document.getElementById("catalog-count");
@@ -429,6 +442,7 @@ function resetFilters() {
     search: "",
     sort: "featured",
   };
+  state.visibleCount = PAGE_SIZE;
   renderCatalogPage();
 }
 
@@ -445,24 +459,36 @@ function bindCatalogEvents() {
     btn.addEventListener("click", () => {
       state.filters.category = btn.dataset.filterCategory;
       if (!filteredSizes().includes(state.filters.size)) state.filters.size = "all";
-      const tabScroll = btn.parentElement.scrollLeft;
-      renderCatalogPage();
-      const selected = document.querySelector(".category-tab.is-active");
-      selected.parentElement.scrollLeft = tabScroll;
-      selected.focus({ preventScroll: true });
+      document.querySelectorAll("[data-filter-category]").forEach(tab => {
+        tab.classList.toggle("is-active", tab === btn);
+        tab.setAttribute("aria-pressed", String(tab === btn));
+      });
+      document.querySelector(".size-filter-group").innerHTML = renderSizeChips();
+      updateCatalogGridOnly();
     });
   });
 
-  document.querySelectorAll("[data-filter-size]").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      state.filters.size = btn.dataset.filterSize;
-      document.querySelectorAll("[data-filter-size]").forEach(b => {
-        const on = b.dataset.filterSize === state.filters.size;
-        b.classList.toggle("is-active", on);
-        b.setAttribute("aria-pressed", String(on));
-      });
-      updateCatalogGridOnly();
+  document.querySelector(".size-filter-group").addEventListener("click", e => {
+    const btn = e.target.closest("[data-filter-size]");
+    if (!btn) return;
+    state.filters.size = btn.dataset.filterSize;
+    document.querySelectorAll("[data-filter-size]").forEach(chip => {
+      chip.classList.toggle("is-active", chip === btn);
+      chip.setAttribute("aria-pressed", String(chip === btn));
     });
+    updateCatalogGridOnly();
+  });
+
+  document.getElementById("catalog-grid-wrap").addEventListener("click", e => {
+    const more = e.target.closest("[data-more]");
+    if (!more) return;
+    const products = getFilteredProducts();
+    const grid = document.querySelector(".products-grid");
+    const start = state.visibleCount;
+    state.visibleCount += PAGE_SIZE;
+    grid.insertAdjacentHTML("beforeend", products.slice(start, state.visibleCount).map(renderProductCard).join(""));
+    more.outerHTML = moreButton(products.length);
+    grid.children[start]?.querySelector("a")?.focus({ preventScroll: true });
   });
 
   const searchInput = document.getElementById("catalog-search");
@@ -860,11 +886,8 @@ function bindProductPageEvents(product, images) {
       document.querySelector("[data-select-size]")?.focus();
       return;
     }
-    // «Купити зараз» після «Додати» не дублює вже вибраний варіант.
-    const existing = state.cart.find(i => i.productId === product.id &&
-      i.size === selectedSize && (i.color || "") === color);
-    const delta = now && existing ? Math.max(0, quantity - existing.quantity) : quantity;
-    if (delta && !addToCart(product, selectedSize, delta, color)) {
+    // Для «Купити зараз» використовуємо точну кількість обраного варіанта.
+    if (!addToCart(product, selectedSize, quantity, color, now)) {
       showToast("У кошику може бути до 20 одиниць одного варіанта.");
       openCartDrawer();
       return;
@@ -974,7 +997,7 @@ function renderCheckoutPage() {
                   id="telegram_username"
                   name="telegram_username"
                   class="form-input"
-                  placeholder="@your_username"
+                  placeholder="@username або t.me/username"
                 />
                 <span class="form-hint">Для швидкого зв'язку менеджера та відправки ТТН</span>
               </div>
@@ -1124,9 +1147,7 @@ function renderCheckoutPage() {
   updateDetails();
   form.addEventListener("input", e => {
     checkoutDraft = Object.fromEntries(new FormData(form));
-    e.target.removeAttribute("aria-invalid");
-    e.target.removeAttribute("aria-describedby");
-    document.getElementById("checkout-error").textContent = "";
+    if (e.target.hasAttribute("aria-invalid")) clearCheckoutError(form);
   });
   form.addEventListener("change", e => {
     if (["payment_method", "delivery_type"].includes(e.target.name)) updateDetails();
@@ -1134,9 +1155,17 @@ function renderCheckoutPage() {
   form.addEventListener("submit", handleCheckoutSubmit);
 }
 
+function clearCheckoutError(form) {
+  form.querySelectorAll('[aria-describedby="checkout-error"]').forEach(field => {
+    field.removeAttribute("aria-invalid");
+    field.removeAttribute("aria-describedby");
+  });
+  document.getElementById("checkout-error").textContent = "";
+}
+
 function paymentSummary(total, now) {
   return `<div class="order-total-row"><span>До сплати зараз</span><strong>${formatPrice(now)}</strong></div>
-    <div class="order-balance">Залишок за товар при отриманні — ${formatPrice(total - now)}</div>`;
+    ${now < total ? `<div class="order-balance">Залишок за товар при отриманні — ${formatPrice(total - now)}</div>` : ""}`;
 }
 
 async function handleCheckoutSubmit(e) {
@@ -1145,12 +1174,14 @@ async function handleCheckoutSubmit(e) {
   const form = e.currentTarget;
   const errEl = document.getElementById("checkout-error");
   const submitBtn = document.getElementById("submit-order-btn");
-  if (errEl) errEl.textContent = "";
+  clearCheckoutError(form);
 
   const fd = new FormData(form);
-  const customer_name = String(fd.get("customer_name") || "").trim();
+  const customer_name = String(fd.get("customer_name") || "").trim().replace(/\s+[-–—]\s+/g, " ");
   const phone = String(fd.get("phone") || "").trim();
-  const telegram_username = String(fd.get("telegram_username") || "").trim().replace(/^@/, "");
+  const handle = String(fd.get("telegram_username") || "").trim();
+  const link = handle.match(/^(?:https?:\/\/)?t\.me\/([a-z0-9_]+)\/?$/i);
+  const telegram_username = link ? link[1] : handle.replace(/^@/, "");
   const city = String(fd.get("city") || "").trim();
   const delivery_type = String(fd.get("delivery_type") || "Відділення Нової Пошти").trim();
   const delivery_branch = String(fd.get("delivery_branch") || "").trim();
@@ -1163,15 +1194,14 @@ async function handleCheckoutSubmit(e) {
     input.setAttribute("aria-invalid", "true");
     input.setAttribute("aria-describedby", "checkout-error");
     input.focus();
-    showToast(message);
   }
   if (customer_name.split(/\s+/).length < 2 || customer_name.split(/\s+/).some(t => !/\p{L}/u.test(t))) {
     return invalid("customer_name", "Вкажіть ім’я та прізвище отримувача.");
   }
-  if (!/^(?:\+?38)?0[0-9]{9}$/.test(phone.replace(/[\s()\-]/g, ""))) {
+  if (!/^(?:\+?38)?0(?!0{9}$)[0-9]{9}$/.test(phone.replace(/[\s().–—\-]/g, ""))) {
     return invalid("phone", "Вкажіть телефон у форматі +380 XX XXX XX XX або 0XX XXX XX XX.");
   }
-  if (telegram_username && !/^[a-z][a-z0-9_]{3,31}$/i.test(telegram_username)) {
+  if (handle && !/^(?!.*__)[a-z][a-z0-9_]{3,30}[a-z0-9]$/i.test(telegram_username)) {
     return invalid("telegram_username", "Перевірте ім’я користувача Telegram.");
   }
   if (!/\p{L}/u.test(city)) return invalid("city", "Вкажіть населений пункт.");
@@ -1247,7 +1277,10 @@ function renderOrderSuccessPage() {
     <section class="section">
       <div class="container">
         <div class="success-panel">
-          <div class="success-panel__badge">✅ Замовлення ${escapeHtml(order.orderCode)} оформлено</div>
+          <div class="success-panel__badge${order.managerNotified ? "" : " is-pending"}">
+            ${order.managerNotified ? "✅" : "⏳"} Замовлення ${escapeHtml(order.orderCode)}
+            ${order.managerNotified ? "оформлено" : "очікує підтвердження"}
+          </div>
           <h1 class="success-panel__title">Дякуємо за замовлення у ZARTY SHOP!</h1>
           <p class="text-muted">
             ${
@@ -1259,7 +1292,7 @@ function renderOrderSuccessPage() {
 
           <div class="mt-24">
             ${order.managerNotified ? `
-              <p>Вартість товарів — ${formatPrice(order.total)}. Залишок при отриманні — ${formatPrice(order.total - order.due)}.</p>
+              <p>Вартість товарів — ${formatPrice(order.total)}. ${order.due < order.total ? `Залишок при отриманні — ${formatPrice(order.total - order.due)}.` : ""}</p>
               ${renderRequisitesCard({ orderCode: order.orderCode, amount: order.due })}` : ""}
           </div>
 
@@ -1574,17 +1607,20 @@ async function copyText(text) {
   if (!copied) throw new Error("Копіювання недоступне");
 }
 
+let toastTimer;
 function showToast(message) {
+  clearTimeout(toastTimer);
   const el = document.createElement("div");
   el.className = "toast";
   el.textContent = message;
-  toastContainerEl.appendChild(el);
-  setTimeout(() => {
-    el.style.opacity = "0";
-    el.style.transform = "translateY(8px)";
-    el.style.transition = "all 0.2s ease";
-    setTimeout(() => el.remove(), 220);
-  }, 2600);
+  const close = document.createElement("button");
+  close.type = "button";
+  close.setAttribute("aria-label", "Закрити сповіщення");
+  close.textContent = "×";
+  close.addEventListener("click", () => el.remove());
+  el.append(close);
+  toastContainerEl.replaceChildren(el);
+  toastTimer = setTimeout(() => el.remove(), 3000);
 }
 
 function bindGlobalEvents() {
@@ -1596,7 +1632,10 @@ function bindGlobalEvents() {
       return;
     }
     restoreCatalog = getRoute().name === "catalog" && !!history.state?.returnToCatalog;
-    if (restoreCatalog) catalogScroll = history.state.catalogScroll;
+    if (restoreCatalog) {
+      catalogScroll = history.state.catalogScroll;
+      state.visibleCount = history.state.visibleCount || PAGE_SIZE;
+    }
     renderRoute();
   };
   window.addEventListener("popstate", routeChanged);
@@ -1611,18 +1650,32 @@ function bindGlobalEvents() {
     } else if (link.origin === location.origin && link.getAttribute("href").startsWith("/product/")) {
       e.preventDefault();
       if (getRoute().name === "catalog") {
-        history.replaceState({ returnToCatalog: true, catalogScroll: window.scrollY }, "");
+        history.replaceState({ returnToCatalog: true, catalogScroll: window.scrollY, visibleCount: state.visibleCount }, "");
       }
       history.pushState(null, "", link.pathname);
       renderRoute();
       appEl.focus({ preventScroll: true });
     }
   });
+  document.addEventListener("error", e => {
+    const img = e.target;
+    if (!(img instanceof HTMLImageElement)) return;
+    if (img.dataset.original && img.src !== img.dataset.original) {
+      img.src = img.dataset.original;
+      delete img.dataset.original;
+    } else if (img.matches(".brand__avatar, .hero__avatar")) {
+      img.hidden = true;
+      const fallback = img.parentElement.querySelector(".brand__avatar-fallback");
+      if (fallback) fallback.style.display = "flex";
+    }
+  }, true);
   // Друге фото потрібне тільки для картки під курсором.
   appEl.addEventListener("pointerover", e => {
     if (e.pointerType === "touch") return;
     const img = e.target.closest(".product-card")?.querySelector("img[data-src]");
     if (img) {
+      img.addEventListener("load", () => img.classList.add("is-loaded"), { once: true });
+      img.addEventListener("error", () => img.remove(), { once: true });
       img.src = img.dataset.src;
       delete img.dataset.src;
     }
@@ -1655,9 +1708,7 @@ function bindGlobalEvents() {
   // Кнопка пошуку у шапці: переходить на каталог і фокусує поле пошуку
   document.getElementById("open-search-btn")?.addEventListener("click", () => {
     if (submitting) return;
-    if (getRoute().name !== "catalog") {
-      navigate("#/");
-    }
+    resetSelection();
     setTimeout(() => {
       const input = document.getElementById("catalog-search");
       if (input) {
@@ -1694,7 +1745,8 @@ function bindGlobalEvents() {
       btn.classList.add("is-copied");
       if (span) span.textContent = "Скопійовано ✓";
       showToast("Реквізити скопійовано в буфер обміну");
-      setTimeout(() => {
+      clearTimeout(btn.copyTimer);
+      btn.copyTimer = setTimeout(() => {
         btn.classList.remove("is-copied");
         if (span) span.textContent = defaultLabel;
       }, 1800);

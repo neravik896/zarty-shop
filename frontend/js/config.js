@@ -13,8 +13,6 @@ export const SHOP_CONFIG = {
   telegramChannelHandle: "@Zartyyshop1",
   managerUsername: "Nazar_tyt",
   managerUrl: "https://t.me/Nazar_tyt",
-  // Юзернейм бота визначається автоматично з /api/health, але можна вказати резервний тут:
-  fallbackBotUsername: "zarty_shopp_orders_bot",
 
   // Повні реквізити ФОП для оплати
   paymentRequisites: {

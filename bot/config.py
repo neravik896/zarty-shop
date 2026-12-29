@@ -143,7 +143,7 @@ def load_settings() -> Settings:
         payment_purpose=os.getenv("PAYMENT_PURPOSE", "Оплата за товар").strip(),
         api_host=os.getenv("API_HOST", "0.0.0.0").strip(),
         api_port=port,
-        cors_origins=os.getenv("CORS_ORIGINS", "*").strip(),
+        cors_origins=os.getenv("CORS_ORIGINS", "").strip(),
         serve_frontend=_parse_bool(os.getenv("SERVE_FRONTEND"), default=True),
         webhook_base_url=webhook_base_url,
         webhook_path=webhook_path,

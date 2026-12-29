@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import html
+import json
 import re
 import hashlib
 from urllib.parse import quote, urljoin
@@ -12,52 +13,46 @@ from pathlib import Path
 from typing import Any, Dict, Optional
 
 from aiohttp import web
+from previews import CardPreviews
 from aiogram import Bot, Dispatcher
 from aiogram.webhook.aiohttp_server import SimpleRequestHandler
 
 from config import Settings
 from database import Database, load_catalog_products
 from services import notify_manager_order
-from storefront import present_product, validate_order, due_now
+from storefront import mark_reposts, present_product, validate_order, due_now
 
 logger = logging.getLogger(__name__)
 
-try:
-    from PIL import Image, ImageOps
-    HAS_PIL = True
-except ImportError:
-    HAS_PIL = False
+PUBLIC_PAGES = {
+    "delivery": "Доставка та оплата",
+    "returns": "Обмін і повернення",
+    "payment": "Реквізити для оплати",
+}
+PRIVATE_PAGES = {"checkout": "Оформлення замовлення", "order-success": "Статус замовлення"}
+HEADERS = {
+    "X-Content-Type-Options": "nosniff",
+    "X-Frame-Options": "DENY",
+    "Strict-Transport-Security": "max-age=31536000",
+    "Referrer-Policy": "strict-origin-when-cross-origin",
+    "Content-Security-Policy": (
+        "default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; "
+        "form-action 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
+        "font-src 'self' https://fonts.gstatic.com; img-src 'self' https: data:"
+    ),
+}
 
 
-def _format_white_card_photo(raw_bytes: bytes) -> bytes:
-    """Акуратно центрує фото з Telegram-каналу на чистому білому фоні #FFFFFF (4:5)."""
-    if not HAS_PIL:
-        return raw_bytes
-    try:
-        with Image.open(io.BytesIO(raw_bytes)) as src:
-            img = ImageOps.exif_transpose(src).convert("RGBA")
-            canvas_w, canvas_h = 1000, 1250
-            pad_x, pad_y = 60, 75
-            max_w, max_h = canvas_w - pad_x * 2, canvas_h - pad_y * 2
-            scale = min(max_w / img.width, max_h / img.height)
-            new_w = max(1, int(round(img.width * scale)))
-            new_h = max(1, int(round(img.height * scale)))
-            resized = img.resize((new_w, new_h), Image.Resampling.LANCZOS)
-            canvas = Image.new("RGB", (canvas_w, canvas_h), (255, 255, 255))
-            canvas.paste(resized, ((canvas_w - new_w) // 2, (canvas_h - new_h) // 2), mask=resized.getchannel("A"))
-            out = io.BytesIO()
-            canvas.save(out, format="JPEG", quality=90, optimize=True)
-            return out.getvalue()
-    except Exception:
-        return raw_bytes
-
-
-def _cors_headers(settings: Settings) -> Dict[str, str]:
-    return {
-        "Access-Control-Allow-Origin": settings.cors_origins,
-        "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
-        "Access-Control-Allow-Headers": "Content-Type, Accept",
-    }
+def missing_page():
+    return web.Response(status=404, content_type="text/html", text=(
+        '<!doctype html><html lang="uk"><meta charset="utf-8">'
+        '<meta name="viewport" content="width=device-width, initial-scale=1">'
+        '<meta name="robots" content="noindex"><title>Сторінку не знайдено | ZARTY SHOP</title>'
+        '<link rel="stylesheet" href="/css/styles.css"><main class="container section">'
+        '<p>ZARTY SHOP · 404</p><h1>Сторінку не знайдено</h1>'
+        '<p>Можливо, товар уже знято з продажу або посилання застаріло.</p>'
+        '<a class="btn btn--primary mt-24" href="/">Повернутися до каталогу</a></main></html>'
+    ))
 
 
 def create_web_app(
@@ -68,17 +63,44 @@ def create_web_app(
     settings: Settings,
     bot_info: Dict[str, str],
 ) -> web.Application:
+    base = settings.site_url.rstrip("/")
+    allowed = {base} | {x.strip().rstrip("/") for x in settings.cors_origins.split(",")
+                        if x.strip().startswith(("https://", "http://"))}
+
     @web.middleware
-    async def cors_middleware(request: web.Request, handler: Any) -> web.StreamResponse:
-        if request.method == "OPTIONS":
-            return web.Response(status=204, headers=_cors_headers(settings))
-        response = await handler(request)
-        if request.path.startswith("/api/"):
-            for k, v in _cors_headers(settings).items():
-                response.headers[k] = v
+    async def http_policy(request: web.Request, handler: Any) -> web.StreamResponse:
+        api = request.path.startswith("/api/")
+        origin = request.headers.get("Origin")
+        try:
+            if api and request.method in ("POST", "OPTIONS") and origin and origin not in allowed:
+                response = web.json_response({"ok": False, "error": "Цей сайт не підключений."}, status=403)
+            elif api and request.method == "OPTIONS":
+                response = web.Response(status=204)
+            else:
+                response = await handler(request)
+        except web.HTTPNotFound:
+            response = web.json_response({"ok": False, "error": "Не знайдено."}, status=404) if api else missing_page()
+        except web.HTTPException as exc:
+            response = web.Response(status=exc.status, headers=exc.headers, body=exc.body)
+        if response.prepared:
+            return response
+        response.headers.update(HEADERS)
+        if api:
+            response.headers.add("Vary", "Origin")
+            if origin and origin in allowed:
+                response.headers["Access-Control-Allow-Origin"] = origin
+                response.headers["Access-Control-Allow-Methods"] = "GET, POST, OPTIONS"
+                response.headers["Access-Control-Allow-Headers"] = "Content-Type, Accept"
+        if response.status >= 400 or api or request.path == "/healthz":
+            response.headers.setdefault("Cache-Control", "no-store")
+        elif request.path.startswith("/images/"):
+            response.headers.setdefault("Cache-Control", "public, max-age=86400")
+        else:
+            response.headers.setdefault("Cache-Control", "no-cache")
         return response
 
-    app = web.Application(middlewares=[cors_middleware])
+    app = web.Application(middlewares=[http_policy])
+    previews = CardPreviews(getattr(settings, "supabase_url", ""))
 
     async def handle_health(_request: web.Request) -> web.Response:
         manager_id = await db.get_manager_chat_id(fallback_admin_chat_id=settings.admin_chat_id)
@@ -99,10 +121,19 @@ def create_web_app(
         rows = await db.get_db_products(include_hidden=True)
         if not rows and not settings.hide_demo_products and not settings.use_supabase:
             rows = load_catalog_products(settings.products_json_path)
-        return [present_product(row) for row in rows if not row.get("hidden")]
+        return mark_reposts([present_product(row) for row in rows if not row.get("hidden")])
 
-    async def handle_products(_request: web.Request) -> web.Response:
-        return web.json_response({"products": await catalog()})
+    async def handle_products(request: web.Request) -> web.Response:
+        products = await catalog()
+        previews.register(products)
+        payload = json.dumps({"products": products}, ensure_ascii=False, separators=(",", ":")).encode()
+        tag = 'W/"' + hashlib.sha256(payload).hexdigest() + '"'
+        headers = {"ETag": tag, "Cache-Control": "public, no-cache", "Vary": "Accept-Encoding"}
+        if request.headers.get("If-None-Match") == tag:
+            return web.Response(status=304, headers=headers)
+        response = web.Response(body=payload, headers=headers, content_type="application/json")
+        response.enable_compression()
+        return response
 
     photo_cache_dir = settings.db_path.parent / "tg_photo_cache"
     photo_cache_dir.mkdir(parents=True, exist_ok=True)
@@ -136,6 +167,8 @@ def create_web_app(
             return web.Response(status=404)
 
     async def handle_create_order(request: web.Request) -> web.Response:
+        if request.content_type != "application/json":
+            return web.json_response({"ok": False, "error": "Потрібен формат JSON."}, status=415)
         try:
             body = await request.json()
         except Exception:
@@ -199,21 +232,13 @@ def create_web_app(
     if settings.serve_frontend and settings.frontend_dir.exists():
         index_file = settings.frontend_dir / "index.html"
 
-        async def handle_index(_request: web.Request) -> web.FileResponse:
-            return web.FileResponse(index_file)
+        template = index_file.read_text(encoding="utf-8")
 
-        async def product_page(request: web.Request) -> web.Response:
-            slug = request.match_info["slug"]
-            product = next((p for p in await catalog() if p["slug"] == slug), None)
-            if product is None:
-                return web.Response(status=404, text=index_file.read_text(encoding="utf-8"), content_type="text/html")
-            url = settings.site_url.rstrip("/") + "/product/" + quote(slug, safe="")
-            title = f'{product["name"]} · {product["sku"]} | ZARTY SHOP'
-            desc = f'{product["name"]} — {product["price"]} грн. ' + " ".join(product["description"].split())[:135]
-            images = product.get("images") or ["/images/brand/zarty-avatar.jpg"]
-            doc = index_file.read_text(encoding="utf-8")
-            values = {"title": title, "description": desc, "url": url,
-                      "image": urljoin(settings.site_url.rstrip("/") + "/", images[0])}
+        def page(path, title, desc, image="/images/brand/zarty-avatar.jpg", kind="website", private=False):
+            url = base + path
+            doc = template
+            values = {"title": title, "description": desc, "url": url, "type": kind,
+                      "image": urljoin(base + "/", image)}
             doc = re.sub(r"<title>.*?</title>", lambda _: "<title>" + html.escape(title) + "</title>", doc)
             doc = re.sub(r'(<meta\s+name="description"\s+content=")[^"]*',
                          lambda m: m[1] + html.escape(desc), doc)
@@ -221,10 +246,48 @@ def create_web_app(
                 doc = re.sub(r'(<meta property="og:' + key + r'" content=")[^"]*',
                              lambda m: m[1] + html.escape(value), doc)
             doc = re.sub(r'(<link rel="canonical" href=")[^"]*', lambda m: m[1] + html.escape(url), doc)
-            return web.Response(text=doc, content_type="text/html")
+            headers = {"X-Robots-Tag": "noindex", "Cache-Control": "no-store"} if private else {}
+            return web.Response(text=doc, content_type="text/html", headers=headers)
+
+        async def handle_index(request: web.Request):
+            if request.path == "/":
+                return web.FileResponse(index_file)
+            name = request.path.strip("/")
+            title = (PUBLIC_PAGES | PRIVATE_PAGES)[name] + " | ZARTY SHOP"
+            return page("/" + name, title, title, private=name in PRIVATE_PAGES)
+
+        async def product_page(request: web.Request):
+            slug = request.match_info["slug"]
+            product = next((p for p in await catalog() if slug in (p["slug"], str(p["id"]))), None)
+            if product is None:
+                return missing_page()
+            path = "/product/" + quote(product["slug"], safe="")
+            title = f'{product["name"]} · {product["sku"]} | ZARTY SHOP'
+            price = f'{int(product["price"]):,}'.replace(",", "\u00a0")
+            desc = f'{product["name"]} — {price} ₴. ' + " ".join(product["description"].split())[:115]
+            images = product.get("images") or ["/images/brand/zarty-avatar.jpg"]
+            return page(path, title, desc, images[0], "product")
+
+        async def robots(_request):
+            return web.Response(text=f"User-agent: *\nDisallow: /api/\nSitemap: {base}/sitemap.xml\n")
+
+        async def sitemap(_request):
+            paths = ["/", *("/" + key for key in PUBLIC_PAGES)]
+            paths.extend("/product/" + quote(p["slug"], safe="") for p in await catalog() if not p.get("duplicate_of"))
+            doc = ('<?xml version="1.0" encoding="UTF-8"?>\n'
+                   '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n')
+            doc += "".join(f"<url><loc>{html.escape(base + path)}</loc></url>\n" for path in dict.fromkeys(paths))
+            return web.Response(text=doc + "</urlset>", content_type="application/xml")
 
         app.router.add_get("/", handle_index)
-        app.router.add_get("/product/{slug}", product_page)
-        app.router.add_static("/", path=settings.frontend_dir, show_index=False)
+        app.router.add_get("/robots.txt", robots)
+        app.router.add_get("/sitemap.xml", sitemap)
+        app.router.add_get("/images/previews/{key}.webp", previews.serve)
+        for suffix in ("", "/"):
+            for name in PUBLIC_PAGES | PRIVATE_PAGES:
+                app.router.add_get("/" + name + suffix, handle_index)
+            app.router.add_get("/product/{slug}" + suffix, product_page)
+        for folder in ("css", "js", "images"):
+            app.router.add_static("/" + folder, path=settings.frontend_dir / folder, show_index=False)
 
     return app

@@ -3,50 +3,12 @@
  */
 import { SHOP_CONFIG } from "./config.js";
 
-let cachedBotUsername = SHOP_CONFIG.fallbackBotUsername || "";
-let backendAvailable = false;
-
 function buildApiUrl(path) {
   const base = (SHOP_CONFIG.apiBaseUrl || "").replace(/\/+$/, "");
   return `${base}${path}`;
 }
 
-/**
- * Перевіряє доступність API сервера бота та отримує username бота
- */
-export async function checkBotHealth() {
-  try {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 2500);
-    const response = await fetch(buildApiUrl("/api/health"), {
-      signal: controller.signal,
-      headers: { Accept: "application/json" },
-    });
-    clearTimeout(timer);
-
-    if (response.ok) {
-      const data = await response.json();
-      backendAvailable = true;
-      if (data.bot_username) {
-        cachedBotUsername = data.bot_username.replace(/^@/, "");
-      }
-      return data;
-    }
-  } catch {
-    backendAvailable = false;
-  }
-  return null;
-}
-
-export function getBotUsername() {
-  return cachedBotUsername;
-}
-
-export function isBackendAvailable() {
-  return backendAvailable;
-}
-
-async function requestJSON(path, options = {}, timeout = 15000) {
+async function requestJSON(path, options = {}, timeout = 75000) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeout);
   try {
@@ -68,10 +30,9 @@ async function requestJSON(path, options = {}, timeout = 15000) {
 export async function fetchProducts() {
   // Демо доступне лише за явним вибором на локальному сервері розробника.
   const demo = ["localhost", "127.0.0.1"].includes(location.hostname) && window.ZARTY_DEMO === true;
-  const data = await requestJSON(demo ? "/data/products.json" : "/api/products", { cache: "no-store" });
+  const data = await requestJSON(demo ? "/data/products.json" : "/api/products");
   const list = Array.isArray(data) ? data : data?.products;
   if (!Array.isArray(list)) throw new Error("Невірний формат каталогу.");
-  backendAvailable = !demo;
   return normalizeProducts(list);
 }
 
@@ -80,6 +41,8 @@ function normalizeProducts(list) {
     id: String(item.id ?? idx + 1),
     slug: item.slug || `product-${item.id ?? idx + 1}`,
     sku: item.sku || `ZS-${String(idx + 101).padStart(4, "0")}`,
+    duplicateOf: item.duplicate_of || "",
+    preview: item.preview ? buildApiUrl(item.preview) : "",
     name: item.name || "Товар ZARTY SHOP",
     category: item.category || "other",
     categoryLabel: item.category_label || SHOP_CONFIG.categoryLabels[item.category] || "Одяг",
@@ -108,7 +71,7 @@ export async function submitOrder(orderPayload) {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(orderPayload),
-    }, 30000);
+    }, 90000);
   } catch (error) {
     if (error instanceof TypeError || error instanceof SyntaxError || error.name === "AbortError") {
       throw new Error("Немає підтвердження сервера. Перед повторною спробою уточніть статус у менеджера. Не переказуйте кошти.");

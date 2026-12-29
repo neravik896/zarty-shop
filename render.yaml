@@ -34,4 +34,4 @@ services:
       - key: SERVE_FRONTEND
         value: "true"
       - key: CORS_ORIGINS
-        value: "*"
+        value: "https://zarty-shop.onrender.com"

@@ -14,6 +14,65 @@ def due_now(order):
     return min(total, DEPOSIT) if order.get("payment_method") == COD else total
 
 
+# У публікаціях спочатку вказано колір на фото, наприкінці — доступні варіанти.
+AVAILABLE = re.compile(r"^(?:наявність кольорів|кольори в наявності)\s*:\s*(.*)$", re.I)
+COLOR_LINE = re.compile(r"^(?:колір|кольори|цвет|color)\s*:\s*(.*)$", re.I)
+NOISE = re.compile(r"^(?:\d+Ч|UAH|Доп\.? фото в коментарях[.!]?)$", re.I)
+
+
+def split_colors(text):
+    colors = {}
+    for label in re.split(r"[,;\n]", text or ""):
+        label = label.strip(" ·•-")
+        if label and not NOISE.fullmatch(label) and not re.search(
+                r"бірки|етикетки|зберігає тепло|в упаковці|:", label, re.I):
+            colors.setdefault(label.casefold(), label)
+    return list(colors.values())
+
+
+def color_fields(lines, fallback=""):
+    """Зберегти не пов'язані з кольором рядки, зокрема характеристики."""
+    rest, direct, available = [], [], []
+    pending = None
+    for line in lines:
+        line = line.strip()
+        if not line or NOISE.fullmatch(line):
+            continue
+        stock = AVAILABLE.match(line)
+        label = stock or COLOR_LINE.match(line)
+        if label:
+            pending = available if stock else direct
+            line = label[1]
+            if not line:
+                continue
+        if pending is not None and len(line) < 65 and not re.search(
+                r"[:@#\d]|бірки|етикетк|зігріва|тепло|комплект|оплат|замовлен|якісн|доставк|матеріал|розмір", line, re.I):
+            pending.append(line)
+            if pending is direct:
+                pending = None
+            continue
+        pending = None
+        rest.append(line)
+    colors = split_colors("\n".join(available)) or split_colors(fallback) or split_colors("\n".join(direct))
+    return colors, rest
+
+
+# Перевірені повторні публікації з однаковими фото та умовами продажу.
+# Залишаємо доступними старі URL, пошук за артикулом і збережені кошики.
+REPOSTS = {"ZS-9760": "ZS-10433", "ZS-10004": "ZS-10448", "ZS-9801": "ZS-10178",
+           "ZS-9645": "ZS-10145", "ZS-9782": "ZS-10094", "ZS-8011": "ZS-8717"}
+
+
+def mark_reposts(products):
+    by_sku = {p["sku"]: p for p in products}
+    for old, new in REPOSTS.items():
+        a, b = by_sku.get(old), by_sku.get(new)
+        if a and b and all(a.get(k) == b.get(k) for k in
+                          ("name", "description", "price", "old_price", "sizes", "colors", "in_stock", "category")):
+            a["duplicate_of"] = new
+    return products
+
+
 def present_product(row):
     """Виправляємо розмітку старого імпорту лише на читанні, без перезапису залишків."""
     p = dict(row)
@@ -28,15 +87,34 @@ def present_product(row):
     fit = (p.get("fit") or "").strip(", ")
     if re.search("весна|літо|осінь|зима|демісезон", fit, re.I):
         p.update(fit="", season=", ".join(x.strip().lower() for x in re.split("[,/]", fit) if x.strip()).capitalize())
-    colors = []
-    for part in (p.get("color") or "").split(","):
-        label = part.strip()
-        if label and not re.search(r"бірки|етикетки|зберігає тепло", label, re.I) and label.lower() not in [x.lower() for x in colors]:
-            colors.append(label)
-    if len(colors) > 1:
-        name = re.sub(r"\s*\(" + re.escape(colors[0]) + r"\)$", "", name, flags=re.I)
+    colors, details = color_fields((p.get("description") or "").splitlines(), p.get("color"))
+    if details and ((name == "Годинник Audemars" and details[0].startswith("Piguet × Swatch Royal"))
+                    or (name.startswith("Рюкзак") and details[0] == "Goyard")):
+        name = re.sub(r"\s*\([^()]*\)$", "", name) + " " + details.pop(0)
+    if p.get("sku") == "ZS-9889" and "Armani Exchange" in name:
+        name = "Шапка Armani Exchange A|X"
+        p.update(category="accessories", category_label="Аксесуари та прикраси")
+    if "боксери" in name.lower() or "нижня білизна" in name.lower():
+        p.update(category="underwear", category_label="Нижня білизна")
+        if any("в упаковці 3 шт" in line.lower() for line in details):
+            name, colors = "Боксери, набір із 3 шт.", []
+            details = [line for line in details if not line.lower().startswith(("в упаковці", "комплект:"))]
+            details.append("Комплект: чорні, сірі та білі боксери в коробці.")
+    original = split_colors(p.get("color"))
+    if original:
+        suffix = re.compile(r"\s*\(" + re.escape(original[0]) + r"\)$", re.I)
+        if suffix.search(name) and (len(colors) != 1 or len(original) > 1 or original[0].casefold() != colors[0].casefold()):
+            name = suffix.sub("", name)
+        if len(colors) == 1 and (len(original) > 1 or original[0].casefold() != colors[0].casefold()):
+            name += f" ({colors[0]})"
     p.update(name=name, color=", ".join(colors), colors=colors)
-    desc = p.get("description") or ""
+    desc = "\n".join(details)
+    if p.get("sku") == "ZS-10407":
+        desc = re.sub(r"нержавіюча\s+Комплектація", "нержавіюча сталь\nКомплектація", desc)
+        p["material"] = "нержавіюча сталь"
+    desc = (desc.replace("Коплект:", "Комплект:").replace("Годиник", "Годинник")
+            .replace(",,", ",").replace("And 7.0", "Android 7.0").replace("інсктруція", "інструкція"))
+    desc = re.sub(r",(?=[а-яієґї])", ", ", desc, flags=re.I)
     numeric = re.search(r"(?:розмір[аи]?|размер)\s*:\s*(\d{2}\s*[-–]\s*\d{2})", desc, re.I)
     if numeric and not any(str(s).isdigit() for s in p.get("sizes", [])):
         p["size_note"] = f"В описі вказано діапазон {numeric[1]}. Уточніть відповідність літерного розміру в менеджера."
@@ -51,6 +129,8 @@ def present_product(row):
         if p.get("season") and re.match(r"^сезон\s*:", line, re.I):
             continue
         lines.append(re.sub(r"\s*:\s*(?=\S)", ": ", line))
+    if len(colors) > 1:
+        lines.append("Кольори в наявності: " + ", ".join(colors))
     p["description"] = "\n".join(lines)
     material = (p.get("material") or "").replace("Вязана", "В’язана")
     p["material"] = "" if re.match(r"^(?:Размер|Розмір|Колір)", material, re.I) else material.split("Комплектація:")[0].strip()
@@ -63,14 +143,16 @@ def validate_order(body, products):
         val = body.get(key)
         return val.strip() if isinstance(val, str) else ""
 
-    name = field("customer_name")
+    name = re.sub(r"\s+[-–—]\s+", " ", field("customer_name"))
     if len(name.split()) < 2 or not all(any(c.isalpha() for c in part) for part in name.split()):
         raise ValueError("Вкажіть ім’я та прізвище отримувача.")
-    phone = re.sub(r"[\s()\-]", "", field("phone"))
-    if not re.fullmatch(r"(?:\+?38)?0[0-9]{9}", phone):
+    phone = re.sub(r"[\s().–—\-]", "", field("phone"))
+    if not re.fullmatch(r"(?:\+?38)?0(?!0{9}$)[0-9]{9}", phone):
         raise ValueError("Вкажіть український номер телефону у форматі +380 XX XXX XX XX.")
-    user = field("telegram_username").removeprefix("@")
-    if user and not re.fullmatch(r"[A-Za-z][A-Za-z0-9_]{3,31}", user):
+    user = field("telegram_username")
+    link = re.fullmatch(r"(?:https?://)?t\.me/([a-z0-9_]+)/?", user, re.I)
+    user = link[1] if link else user.removeprefix("@")
+    if field("telegram_username") and not re.fullmatch(r"(?!.*__)[A-Za-z][A-Za-z0-9_]{3,30}[A-Za-z0-9]", user):
         raise ValueError("Перевірте ім’я користувача Telegram.")
     city, delivery, branch = field("city"), field("delivery_type"), field("delivery_branch")
     if not any(c.isalpha() for c in city) or delivery not in DELIVERY or not branch:
